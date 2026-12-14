@@ -112,31 +112,37 @@ const rc=new THREE.Raycaster(),tv=V();
 function collectOccluders(){const skip=new Set([...occSkip,wraps,itemRoot,fuse,santa.root,dadM.root,deerM.root,door,keyObj,rack,...guns.map(g=>g.g)]);scene.updateMatrixWorld(true);occ=[];occGrid=null;
   const walk=o=>{if(skip.has(o))return;if(o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh){const m=Array.isArray(o.material)?o.material[0]:o.material;
     if(!m.transparent&&!m.isShaderMaterial&&o.visible){const b=new THREE.Box3().setFromObject(o),s=b.getSize(V());
-      if(s.x<40&&s.z<40&&b.max.x>-18.5&&b.min.x<22&&b.max.z>-16.5&&b.min.z<14&&b.min.y<6.6&&Math.max(s.x,s.y,s.z)>.12)occ.push({o,b})}}o.children.forEach(walk)};walk(scene)}
+      if(s.x<40&&s.z<40&&b.max.x>-18.5&&b.min.x<22&&b.max.z>-16.5&&b.min.z<14&&b.min.y<6.6&&Math.max(s.x,s.y,s.z)>.12){
+        const mn=Math.min(s.x,s.y,s.z),mx=Math.max(s.x,s.y,s.z),md=s.x+s.y+s.z-mn-mx;
+        const sight=mx>=.45&&md>=.3,boxFast=sight&&mn<.25&&o.geometry?.type==='BoxGeometry';
+        occ.push({o,b,sight,boxFast})}}}o.children.forEach(walk)};walk(scene)}
 function buildOccGrid(dynamicSet){const cells=Array.from({length:ONX*ONZ},()=>[]);dynOcc=[];occStamp=new Int32Array(occ.length);
-  for(let idx=0;idx<occ.length;idx++){const q=occ[idx];if(dynamicSet?.has(q)){dynOcc.push(q);continue}q._i=idx;
+  for(let idx=0;idx<occ.length;idx++){const q=occ[idx];if(dynamicSet?.has(q)){q.sight=true;dynOcc.push(q);continue}q._i=idx;
     const i0=clamp(Math.floor((q.b.min.x-OX0)/OG),0,ONX-1),i1=clamp(Math.floor((q.b.max.x-OX0)/OG),0,ONX-1);
     const j0=clamp(Math.floor((q.b.min.z-OZ0)/OG),0,ONZ-1),j1=clamp(Math.floor((q.b.max.z-OZ0)/OG),0,ONZ-1);
     for(let j=j0;j<=j1;j++){const r=j*ONX;for(let i=i0;i<=i1;i++)cells[r+i].push(q)}}
   occGrid=cells}
-function castOne(q,origin,best){const h=rc.ray.intersectBox(q.b,tv);if(!h)return best;if(!q.b.containsPoint(origin)&&h.distanceTo(origin)>rc.far)return best;
+function castOne(q,origin,best,sightOnly){if(sightOnly&&!q.sight)return best;const h=rc.ray.intersectBox(q.b,tv);if(!h)return best;
+  const inside=q.b.containsPoint(origin),dist=inside?0:h.distanceTo(origin);if(dist>rc.far)return best;
+  if(sightOnly&&q.boxFast&&!inside){rc.far=dist;return{distance:dist,point:h.clone(),object:q.o}}
   const r=rc.intersectObject(q.o,false);if(r.length&&r[0].distance<rc.far){rc.far=r[0].distance;return r[0]}return best}
-function castWorld(origin,dir,far){rc.set(origin,dir);rc.far=far;rc.near=0;let best=null;
-  if(!occGrid){for(const q of occ)best=castOne(q,origin,best);return best}
+function castWorld(origin,dir,far,sightOnly=false){rc.set(origin,dir);rc.far=far;rc.near=0;let best=null;
+  if(!occGrid){for(const q of occ)best=castOne(q,origin,best,sightOnly);return best}
   const ex=origin.x+dir.x*far,ez=origin.z+dir.z*far;
   const i0=clamp(Math.floor((Math.min(origin.x,ex)-OX0)/OG),0,ONX-1),i1=clamp(Math.floor((Math.max(origin.x,ex)-OX0)/OG),0,ONX-1);
   const j0=clamp(Math.floor((Math.min(origin.z,ez)-OZ0)/OG),0,ONZ-1),j1=clamp(Math.floor((Math.max(origin.z,ez)-OZ0)/OG),0,ONZ-1);
   const tk=++occTick;if(tk>1e9){occStamp.fill(0);occTick=1}
-  for(const q of dynOcc)best=castOne(q,origin,best);
+  for(const q of dynOcc)best=castOne(q,origin,best,sightOnly);
   for(let j=j0;j<=j1;j++){const r=j*ONX;for(let i=i0;i<=i1;i++){const list=occGrid[r+i];
-    for(let k=0;k<list.length;k++){const q=list[k];if(occStamp[q._i]===occTick)continue;occStamp[q._i]=occTick;best=castOne(q,origin,best)}}}
+    for(let k=0;k<list.length;k++){const q=list[k];if(occStamp[q._i]===occTick)continue;occStamp[q._i]=occTick;best=castOne(q,origin,best,sightOnly)}}}
   return best}
 const tv2=V();
-const canSee=(a,b)=>{tv2.subVectors(b,a);const l=tv2.length();return l<.06||!castWorld(a,tv2.divideScalar(l),l-.05)};
+const canSee=(a,b)=>{tv2.subVectors(b,a);const l=tv2.length();return l<.06||!castWorld(a,tv2.divideScalar(l),l-.05,true)};
 
 /* ================= navigation grid ================= */
 const CS=.2,X0=BOUNDS.x0,Z0=BOUNDS.z0,NX=Math.floor((BOUNDS.x1-X0)/CS)+1,NZ=Math.floor((BOUNDS.z1-Z0)/CS)+1;
-function buildNav(){const Y=new Float32Array(NX*NZ*2).fill(NaN),nb=new Array(NX*NZ*2);
+const NT=NX*NZ*2,pfCost=new Float32Array(NT),pfCame=new Int32Array(NT),pfSeen=new Int32Array(NT);let pfTick=0;
+function buildNav(){const Y=new Float32Array(NT).fill(NaN),nb=new Array(NT);
   const id=(i,j,y)=>((y>FL/2?1:0)*NZ+j)*NX+i;const si=Math.round((7.2-X0)/CS),sj=Math.round((1.6-Z0)/CS),start=id(si,sj,0);Y[start]=0;const q=[start];
   for(let h=0;h<q.length;h++){const c=q[h],i=c%NX,j=(c/NX|0)%NZ,y=Y[c];nb[c]=[];
     const ok=(di,dj)=>{const a=i+di,b=j+dj;if(a<0||b<0||a>=NX||b>=NZ)return null;const x=X0+a*CS,z=Z0+b*CS;if(blocked(x,z,y))return null;return[a,b,floorAt(x,z,y)]};
@@ -151,12 +157,16 @@ function nearest(p){const l=p.y>FL/2?1:0,base=l*NZ*NX,ci=clamp(Math.round((p.x-X
     if(best>=0&&r>0)return best}
   for(const c of nav.cells){const d=(nx_(c)-p.x)**2+(nz_(c)-p.z)**2+((nav.Y[c]>FL/2?1:0)!==l?400:0)+(nav.Y[c]-p.y)**2*.5;if(d<bd){bd=d;best=c}}return best}
 function walkLine(a,b){const d=Math.hypot(b.x-a.x,b.z-a.z),n=Math.ceil(d/.1);let y=a.y;for(let i=1;i<=n;i++){const x=a.x+(b.x-a.x)*i/n,z=a.z+(b.z-a.z)*i/n;if(blocked(x,z,y,false,true))return false;y=floorAt(x,z,y)}return Math.abs(y-b.y)<.3}
-function findPath(from,to){const s=nearest(from),g=nearest(to);if(s<0||g<0)return[];const open=[[0,s]],came=new Map(),cost=new Map([[s,0]]);
-  const push=e=>{open.push(e);let i=open.length-1;while(i>0){const p=i-1>>1;if(open[p][0]<=open[i][0])break;[open[p],open[i]]=[open[i],open[p]];i=p}};
-  const pop=()=>{const top=open[0],last=open.pop();if(open.length){open[0]=last;let i=0;for(;;){let a=i*2+1;if(a>=open.length)break;if(a+1<open.length&&open[a+1][0]<open[a][0])a++;if(open[i][0]<=open[a][0])break;[open[i],open[a]]=[open[a],open[i]];i=a}}return top};
-  const h=c=>Math.hypot(nx_(c)-nx_(g),nz_(c)-nz_(g))+Math.abs(nav.Y[c]-nav.Y[g])*2;
-  while(open.length){const c=pop()[1];if(c===g)break;for(const n of nav.nb[c]||[]){const v=cost.get(c)+Math.hypot(nx_(n)-nx_(c),nz_(n)-nz_(c));if(v<(cost.get(n)??1e9)){cost.set(n,v);came.set(n,c);push([v+h(n),n])}}}
-  if(g!==s&&!came.has(g))return[];const path=[];for(let c=g;c!==undefined&&c!==s;c=came.get(c))path.push(V(nx_(c),nav.Y[c],nz_(c)));path.reverse();
+function findPath(from,to){const s=nearest(from),g=nearest(to);if(s<0||g<0)return[];
+  const tk=++pfTick;if(tk>1e9){pfSeen.fill(0);pfTick=1}
+  pfSeen[s]=tk;pfCost[s]=0;pfCame[s]=-1;
+  const openF=[0],openC=[s],gx=nx_(g),gz=nz_(g),gy=nav.Y[g];
+  const push=(f,c)=>{openF.push(f);openC.push(c);let i=openC.length-1;while(i>0){const p=i-1>>1;if(openF[p]<=f)break;openF[i]=openF[p];openC[i]=openC[p];i=p}openF[i]=f;openC[i]=c};
+  const pop=()=>{const top=openC[0],lf=openF.pop(),lc=openC.pop();if(openC.length){let i=0;const len=openC.length;for(;;){let a=i*2+1;if(a>=len)break;if(a+1<len&&openF[a+1]<openF[a])a++;if(lf<=openF[a])break;openF[i]=openF[a];openC[i]=openC[a];i=a}openF[i]=lf;openC[i]=lc}return top};
+  while(openC.length){const c=pop();if(c===g)break;const cx=nx_(c),cz=nz_(c),cc=pfCost[c],nb=nav.nb[c];if(!nb)continue;
+    for(let k=0;k<nb.length;k++){const n=nb[k],nx=nx_(n),nz=nz_(n),v=cc+Math.hypot(nx-cx,nz-cz);
+      if(pfSeen[n]!==tk||v<pfCost[n]){pfSeen[n]=tk;pfCost[n]=v;pfCame[n]=c;push(v+Math.hypot(nx-gx,nz-gz)+Math.abs(nav.Y[n]-gy)*2,n)}}}
+  if(g!==s&&pfSeen[g]!==tk)return[];const path=[];for(let c=g;c>=0&&c!==s;c=pfCame[c])path.push(V(nx_(c),nav.Y[c],nz_(c)));path.reverse();
   const out=[];let a=from.clone(),i=0;while(i<path.length){let j=i;while(j+1<path.length&&j-i<30&&walkLine(a,path[j+1]))j++;out.push(path[j]);a=path[j];i=j+1}return out}
 
 /* ================= state ================= */

@@ -54,6 +54,23 @@ function createDb(url) {
       const r = await pool.query('UPDATE players SET name = $3, updated_at = now() WHERE id = $1 AND token_hash = $2', [id, sha256(token), name]);
       return r.rowCount ? { id, name } : null;
     },
+    // false when the player or token is wrong; a run can be recorded only once
+    async addScore(id, token, run, role, ms) {
+      if (!UUID.test(id) || typeof token !== 'string' || token.length > 200) return false;
+      await init();
+      const me = await pool.query('SELECT 1 FROM players WHERE id = $1 AND token_hash = $2', [id, sha256(token)]);
+      if (!me.rowCount) return false;
+      await pool.query('INSERT INTO scores (run, player_id, role, time_ms) VALUES ($1, $2, $3, $4) ON CONFLICT (run) DO NOTHING', [run, id, role, ms]);
+      return true;
+    },
+    // best time of each player, fastest first
+    async topScores(role, limit = 10) {
+      await init();
+      const r = await pool.query(
+        'SELECT p.name, min(s.time_ms)::int AS ms FROM scores s JOIN players p ON p.id = s.player_id WHERE s.role = $1 GROUP BY p.id, p.name ORDER BY ms, p.name LIMIT $2',
+        [role, limit]);
+      return r.rows;
+    },
     close: () => pool.end(),
   };
 }

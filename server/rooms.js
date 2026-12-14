@@ -6,7 +6,7 @@ const { cleanName } = require('./names');
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_ROOMS = 200;
 const MAX_PER_IP = 8;
-const MAX_MESSAGES_PER_SECOND = 30;
+const MAX_MESSAGES_PER_SECOND = 60;
 
 // Returns the message to forward, or null when it is not one the lobby sends.
 function lobbyData(d) {
@@ -15,6 +15,19 @@ function lobbyData(d) {
   if (Number.isFinite(d.pong)) return { pong: d.pong };
   if (typeof d.ready === 'boolean') return { ready: d.ready };
   if (typeof d.name === 'string') return { name: cleanName(d.name) };
+  return null;
+}
+
+// In-match messages: each role may send only what it is in charge of.
+const EVENTS = {
+  santa: ['door', 'power', 'shot', 'stun', 'alarm', 'trap'],
+  dad: ['door', 'power', 'hurt', 'closet', 'gone'],
+};
+function gameData(d, role) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  if (d.k === 's') return Array.isArray(d.p) && d.p.length <= 4 && d.p.every(Number.isFinite) ? d : null;
+  if (d.k === 'w' || d.k === 'end') return role === 'santa' ? d : null;
+  if (d.k === 'ev') return EVENTS[role].includes(d.e) ? d : null;
   return null;
 }
 
@@ -37,7 +50,7 @@ function attachRooms(server, { sameOrigin, clientIp }) {
   }
 
   const wss = new WebSocketServer({
-    server, path: '/ws', maxPayload: 1024,
+    server, path: '/ws', maxPayload: 4096,
     verifyClient: ({ req }) => sameOrigin(req) && (perIp.get(clientIp(req)) || 0) < MAX_PER_IP,
   });
 
@@ -59,6 +72,7 @@ function attachRooms(server, { sameOrigin, clientIp }) {
         leave(ws);
         if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', message: '部屋がいっぱいです。' });
         const code = newCode();
+        ws.ready = false;
         rooms.set(code, { code, players: [ws], since: Date.now() });
         ws.code = code;
         send(ws, { t: 'room', code, role: 'santa' });
@@ -67,6 +81,8 @@ function attachRooms(server, { sameOrigin, clientIp }) {
         const room = rooms.get(String(m.code));
         if (!room) return send(ws, { t: 'error', message: 'その部屋はありません。' });
         if (room.players.length >= 2) return send(ws, { t: 'error', message: 'その部屋は満員です。' });
+        ws.ready = false;
+        for (const p of room.players) p.ready = false;
         room.players.push(ws);
         ws.code = room.code;
         send(ws, { t: 'room', code: room.code, role: 'dad' });
@@ -74,7 +90,24 @@ function attachRooms(server, { sameOrigin, clientIp }) {
       } else if (m.t === 'relay') {
         const d = lobbyData(m.d);
         if (!d) return;
-        for (const p of rooms.get(ws.code)?.players || []) if (p !== ws) send(p, { t: 'relay', d });
+        const room = rooms.get(ws.code);
+        for (const p of room?.players || []) if (p !== ws) send(p, { t: 'relay', d });
+        // the match starts when both players have pressed ready
+        if (room && typeof d.ready === 'boolean') {
+          ws.ready = d.ready;
+          if (!room.started && room.players.length === 2 && room.players.every(p => p.ready)) {
+            room.started = true;
+            for (const p of room.players) { p.ready = false; send(p, { t: 'start' }); }
+          }
+        }
+      } else if (m.t === 'game') {
+        const room = rooms.get(ws.code);
+        if (!room?.started) return;
+        const role = room.players[0] === ws ? 'santa' : 'dad';
+        const d = gameData(m.d, role);
+        if (!d) return;
+        for (const p of room.players) if (p !== ws) send(p, { t: 'game', d });
+        if (d.k === 'end') room.started = false;
       }
     });
     ws.on('close', () => {
@@ -101,4 +134,4 @@ function attachRooms(server, { sameOrigin, clientIp }) {
   timer.unref();
   return wss;
 }
-module.exports = { attachRooms, lobbyData };
+module.exports = { attachRooms, lobbyData, gameData };

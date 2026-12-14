@@ -63,7 +63,7 @@ test('lobby: roles come from the server and only lobby messages are forwarded', 
   await wait();
   assert.deepEqual(b.inbox, [{ t: 'relay', d: { name: 'abcdefghijkl' } }]);
   const closed = new Promise(r => b.on('close', r));
-  for (let i = 0; i < 40; i++) b.send(JSON.stringify({ t: 'relay', d: { ping: i } }));
+  for (let i = 0; i < 90; i++) b.send(JSON.stringify({ t: 'relay', d: { ping: i } }));
   assert.equal(await closed, 1008);
   await wait();
   assert.ok(a.inbox.some(m => m.t === 'left'));
@@ -88,7 +88,48 @@ test('player data is saved in PostgreSQL', { skip: !process.env.TEST_DATABASE_UR
   const rows = (await q.query('SELECT name, token_hash FROM players WHERE id = $1', [made.id])).rows;
   assert.equal(rows[0].name, 'そうた');
   assert.notEqual(rows[0].token_hash, made.token);
+  // ranking: a fresh ticket cannot carry a time longer than it has existed
+  const send = (url, body) => fetch(s.base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const { run } = await (await send('/api/run', { role: 'dad' })).json();
+  assert.equal((await send('/api/score', { id: made.id, token: made.token, run, ms: 60000 })).status, 400);
+  assert.equal((await send('/api/score', { id: made.id, token: made.token, run: run + 'x', ms: 8000 })).status, 400);
+  await new Promise(r => setTimeout(r, 6500));
+  assert.equal((await send('/api/score', { id: made.id, token: 'wrong', run, ms: 8100 })).status, 404);
+  const saved = await (await send('/api/score', { id: made.id, token: made.token, run, ms: 8100 })).json();
+  assert.ok(saved.top.some(o => o.name === 'そうた' && o.ms === 8100));
+  const other = (await (await fetch(s.base + '/api/scores?role=santa')).json()).top;
+  assert.ok(!other.some(o => o.ms === 8100), 'the two sides have separate tables');
+  await q.query('DELETE FROM players WHERE id = $1', [made.id]);
   await q.end();
   s.stop();
   await db.close();
+});
+
+test('match: starts when both are ready, and each role sends only its own messages', async () => {
+  const s = await start(null);
+  const url = s.base.replace('http', 'ws') + '/ws';
+  const open = () => new Promise(r => {
+    const ws = new WebSocket(url);
+    ws.inbox = [];
+    ws.on('message', d => ws.inbox.push(JSON.parse(d)));
+    ws.on('open', () => r(ws));
+  });
+  const wait = () => new Promise(r => setTimeout(r, 150));
+  const say = (ws, o) => ws.send(JSON.stringify(o));
+  const a = await open(), b = await open();
+  say(a, { t: 'create' }); await wait();
+  say(b, { t: 'join', code: a.inbox[0].code }); await wait();
+  say(a, { t: 'game', d: { k: 's', p: [0, 0, 0] } }); await wait();
+  assert.ok(!b.inbox.some(m => m.t === 'game'), 'nothing is relayed before the start');
+  say(a, { t: 'relay', d: { ready: true } }); say(b, { t: 'relay', d: { ready: true } }); await wait();
+  assert.ok(a.inbox.some(m => m.t === 'start') && b.inbox.some(m => m.t === 'start'));
+  a.inbox.length = b.inbox.length = 0;
+  say(b, { t: 'game', d: { k: 'end', r: 'caught' } });
+  say(b, { t: 'game', d: { k: 'ev', e: 'shot', n: 99 } });
+  say(b, { t: 'game', d: { k: 'ev', e: 'hurt', n: 20 } });
+  say(a, { t: 'game', d: { k: 'ev', e: 'hurt', n: 20 } });
+  await wait();
+  assert.deepEqual(a.inbox.map(m => m.d.e), ['hurt']);
+  assert.equal(b.inbox.length, 0);
+  s.stop();
 });

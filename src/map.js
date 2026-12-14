@@ -4,7 +4,7 @@ import {SLEIGH,BOUNDS} from './yard.js';
 export function createMap({FL,getWalls}){
 const W=210,H=157,k=W/(BOUNDS.x1-BOUNDS.x0),X=x=>(x-BOUNDS.x0)*k,Y=z=>(z-BOUNDS.z0)*k;
 const box=document.createElement('div');box.style.cssText='position:fixed;left:14px;bottom:14px;pointer-events:none;border:1px solid #c9a86a77;border-radius:6px;background:#060b16d0;overflow:hidden';
-const c=document.createElement('canvas');c.width=W*2;c.height=H*2;c.style.cssText=`width:${W}px;height:${H}px;display:block`;box.appendChild(c);document.body.appendChild(box);
+const c=document.createElement('canvas');c.width=W*2;c.height=H*2;c.style.cssText=`width:${W}px;height:${H}px;display:block`;box.appendChild(c);(document.getElementById('hud')||document.body).appendChild(box);
 const g=c.getContext('2d'),layer={};
 function walls(floor){if(layer[floor])return layer[floor];const l=document.createElement('canvas');l.width=W*2;l.height=H*2;const q=l.getContext('2d');q.scale(2,2);
   q.fillStyle='#1a2233';q.fillRect(X(-12),Y(-10.6),28.4*k,15.6*k);

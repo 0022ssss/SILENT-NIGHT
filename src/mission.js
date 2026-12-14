@@ -57,7 +57,7 @@ const SPOTS=[[-4,1,0],[-8,-4,0],[-9,2,0],[-6,3.5,0],[-10,-6,0],[-4,-6,0],[0,-6,0
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 
 /* ---------- HUD ---------- */
-const el=(css,html='')=>{const d=document.createElement('div');d.style.cssText='position:fixed;pointer-events:none;color:#eee9dd;text-shadow:0 1px 3px #000;'+css;d.innerHTML=html;document.body.appendChild(d);return d};
+const el=(css,html='')=>{const d=document.createElement('div');d.style.cssText='position:fixed;pointer-events:none;color:#eee9dd;text-shadow:0 1px 3px #000;'+css;d.innerHTML=html;(document.getElementById('hud')||document.body).appendChild(d);return d};
 const list=el('left:14px;top:12px;font-size:13px;line-height:1.7;background:#0007;padding:6px 10px;border-radius:6px');
 const paper=el('left:50%;top:44%;transform:translate(-50%,-50%);width:300px;padding:22px 26px;background:#f3ecd8;color:#3a2b22;text-shadow:none;font:18px/1.9 serif;box-shadow:0 8px 40px #000a;display:none;white-space:pre-line');
 const prog=el('left:50%;top:69%;transform:translateX(-50%);width:200px;height:10px;border:1px solid #eee;background:#0009;display:none','<i style="display:block;height:100%;background:#e8c050"></i>');
@@ -205,7 +205,13 @@ function hands(camera,face,firstPerson,rolling){if(!carry)return;const g=carry.g
   g.rotation.set(0,face,0);g.updateMatrixWorld(true);
   santa.hold([g.localToWorld(V(-.18,.1,0)),g.localToWorld(V(.18,.1,0))])}
 
-return{quiet(v){for(const d of[list,carryEl,paper])d.style.visibility=v?'hidden':''},root,sack,save,load,reset,init,interact,prompt,update,hands,introStep,endIntro,cancelWrap,
+const netState=()=>({items:items.map(it=>{const p=it.g.position;return[it.type,+p.x.toFixed(2),+p.y.toFixed(2),+p.z.toFixed(2),+it.g.rotation.y.toFixed(2),it.wrapped?1:0,it.gone?1:0]}),kids:KIDS.map(c=>[c.want,c.read?1:0,c.done?1:0])});
+function netApply(d){if(!Array.isArray(d.items)||d.items.length>12)return;
+  if(d.items.length!==items.length||d.items.some((o,i)=>o[0]!==items[i].type||!!o[5]!==items[i].wrapped)){
+    if(d.items.some(o=>!TOYS[o[0]]))return;clearItems();items=d.items.map(o=>{const it=makeItem(o[0],V(o[1],o[2],o[3]),o[4]);if(o[5]){root.remove(it.g);it.g=giftBox(o[0]);root.add(it.g);it.wrapped=true}return it})}
+  d.items.forEach((o,i)=>{const it=items[i];it.g.position.set(o[1],o[2],o[3]);it.g.rotation.set(0,o[4],0);it.g.visible=true;it.gone=!!o[6];it.spark.visible=!it.gone});
+  d.kids?.forEach(([want,read,done],i)=>KIDS[i]&&Object.assign(KIDS[i],{want,read:!!read,done:!!done}))}
+return{netState,netApply,quiet(v){for(const d of[list,carryEl,paper])d.style.visibility=v?'hidden':''},root,sack,save,load,reset,init,interact,prompt,update,hands,introStep,endIntro,cancelWrap,
   get intro(){return!!intro},get dimFire(){return!!intro&&intro.t>=8&&intro.t<11},get carrying(){return!!carry},get wrapping(){return wrap!=null},
   test:{KIDS,get items(){return items},get carry(){return carry},get spots(){return spots.length},get letterAt(){return letterAt}}};
 }

@@ -1,2 +1,60 @@
-# SILENT-NIGHT
-online multiplayer christmas horror game
+# SILENT NIGHT
+
+クリスマスの夜、サンタと父親が対決するブラウザゲーム。
+
+今オンラインでできるのは、部屋コードで2人が集まり、ロビーで「準備OK」を押すところまでです。
+対戦の同期と世界ランキングはまだありません。
+
+## 構成
+| 場所 | 役割 |
+|---|---|
+| `public/index.html` | ゲーム本体（ビルド済み） |
+| `server/` | Node.js サーバー：配信、ロビー、プレイヤーAPI、DB |
+| `server/migrations/` | データベースの表。追加は `002_….sql` のように新しいファイルで行う |
+| `src/`, `assets/`, `tools/build.py` | ゲームのソースと素材 |
+| `render.yaml` | Render の設定 |
+
+## 公開の手順
+### 1. Neon（データベース）
+1. https://neon.com で登録し、プロジェクトを作る（地域は Singapore）
+2. **Connect** を押し、`postgresql://…?sslmode=require` の文字列をコピーする
+
+この文字列はパスワードを含みます。GitHub、チャット、画像に貼らないでください。
+表はサーバーの起動時に自動で作られます。
+
+### 2. Render（サーバー）
+1. https://render.com に GitHub アカウントで登録する
+2. **New → Blueprint** でこのリポジトリを選ぶ
+3. `DATABASE_URL` を聞かれたら、Neon の文字列を貼る
+4. 作成後の URL（`https://….onrender.com`）を開く
+
+`PORT` は Render が自動で設定します。`main` に変更が入ると自動で再公開されます。
+
+### 3. 確認
+- `URL/health` が `ok` と表示される
+- Render の Logs に `database ready` と出る
+- 「設定」でプレイヤー名を入れると、Neon の `players` 表に1行増える
+- 2台で「みんなで遊ぶ（ロビー）」を開き、両方が「準備OK」を押せる
+
+## 保存するデータ
+ニックネーム、ランダムなID、合言葉のハッシュ、作成と更新の日時。
+本名やメールアドレスは集めません。自己ベストは各ブラウザ内にだけ保存します。
+削除は Neon の画面で `players` の行を消します。
+
+## 不正対策の範囲
+- できていること：部屋と役はサーバーが決める、ロビー以外のメッセージは転送しない、
+  送りすぎと大きすぎるデータの遮断、他サイトからのブラウザ接続の拒否、入力の長さと文字の制限
+- できていないこと：**タイムの偽装を見抜くこと**。ゲームはブラウザ内で動くため、
+  世界ランキングを作る前にサーバー側の検証が必要です。禁止語の確認もまだありません。
+
+## 開発
+```
+npm install
+npm start          # http://localhost:3000（DATABASE_URL が無くても遊べる）
+npm test           # DBのテストは TEST_DATABASE_URL に空のDBを指定したときだけ動く
+npm run build      # src/ を変更したら public/index.html を作り直す（Python 3 が必要）
+```
+
+## 無料枠の注意
+- Render は15分アクセスがないと停止し、次に開くとき約1分かかる
+- ゲームは圧縮後約19MB。変更がなければ再ダウンロードしない

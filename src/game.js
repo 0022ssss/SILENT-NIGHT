@@ -39,8 +39,12 @@ let subT=0,force=false,muted=1,dadMode=false,bot=null;const say=(t,d=2.6)=>{if(m
 const pk={},botKeys={};let pyaw=0,ppitch=-.08,pview=0;const viewPos=V();
 
 /* ================= sound ================= */
-function noise(dur,freq,vol,type='lowpass',decay=3){vol*=muted;const ac=sound();if(!ac||vol<.005)return;const n=ac.sampleRate*dur|0,b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,decay);
-  const s=ac.createBufferSource();s.buffer=b;const f=ac.createBiquadFilter();f.type=type;f.frequency.value=freq;const g=ac.createGain();g.gain.value=vol;s.connect(f).connect(g).connect(ac.destination);s.start()}
+let noiseBuf=null,noiseRate=0;
+function getNoiseBuf(ac){if(noiseBuf&&noiseRate===ac.sampleRate)return noiseBuf;noiseRate=ac.sampleRate;const n=ac.sampleRate|0;noiseBuf=ac.createBuffer(1,n,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;return noiseBuf}
+function noise(dur,freq,vol,type='lowpass',decay=3){vol*=muted;const ac=sound();if(!ac||vol<.005)return;const s=ac.createBufferSource();s.buffer=getNoiseBuf(ac);if(dur>1)s.loop=true;
+  const f=ac.createBiquadFilter();f.type=type;f.frequency.value=freq;const g=ac.createGain(),t=ac.currentTime,end=t+Math.max(.02,dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(Math.max(.0005,vol*Math.pow(.02,Math.max(.5,decay)/3)),end);
+  s.connect(f).connect(g).connect(ac.destination);s.start(t);s.stop(end+.01)}
 const boom=v=>{noise(.7,1400,v,'lowpass',4);noise(.25,120,v*1.6,'lowpass',2);noise(.08,4000,v*.6,'highpass',2)};
 const click=v=>noise(.05,2500,v,'bandpass',2),thud=v=>noise(.12,180,v,'lowpass',2);
 
@@ -78,7 +82,7 @@ const lever=mesh(new THREE.BoxGeometry(.06,.16,.06),std(0xc62a20,{emissive:0x400
 const lamp=mesh(new THREE.SphereGeometry(.018,8,8),new THREE.MeshBasicMaterial({color:0x40ff70}),.09,.17,.1,fuse);
 const torch=new THREE.SpotLight(0xfff1cc,0,13,.46,.45,1.4);torch.castShadow=true;torch.shadow.mapSize.set(512,512);torch.shadow.camera.near=.2;torch.shadow.autoUpdate=false;torch.shadow.needsUpdate=true;scene.add(torch,torch.target);
 const nearFuse=p=>p.y<.5&&Math.hypot(p.x-BOX.x,p.z-BOX.z)<1;
-function setPower(off){if(net&&!net.applying&&off!==power.off)ev({e:'power',off});power.off=off;lever.position.y=off?-.07:.07;lamp.material.color.set(off?0xff3020:0x40ff70);torch.shadow.autoUpdate=off;
+function setPower(off){if(net&&!net.applying&&off!==power.off)ev({e:'power',off});power.off=off;lever.position.y=off?-.07:.07;lamp.material.color.set(off?0xff3020:0x40ff70);torch.shadow.autoUpdate=off&&torch.castShadow;
   if(off){power.react=3;power.fix=0;noise(.5,160,.9,'lowpass',2);click(1)}else{power.cd=45;noise(.25,900,.5,'bandpass',2);click(1)}}
 function flipBreaker(){if(power.off)return false;if(power.cd>0){say('ブレーカーはまだ動かせない。',1.4);return false}setPower(true);const m=muted;muted=1;say(dadMode?'停電だ！ ガレージのブレーカーを戻せ。':'停電だ！ 父親は懐中電灯で来る。',3);muted=m;return true}
 /* the computer father walks to the box and switches the lights back on */
@@ -103,17 +107,32 @@ function updateFx(dt){flashL.intensity*=Math.exp(-dt*28);for(let i=fx.length-1;i
   f.o.material.opacity=(1-k)*.85;if(f.vel){f.o.position.addScaledVector(f.vel,dt);f.vel.multiplyScalar(Math.exp(-dt*2.5));f.o.scale.setScalar(f.size*(1+k*(f.grow-1)))}}}
 
 /* ================= line of sight and bullets against the world ================= */
-let occ=[],nav=null,WALLS=[];const occSkip=new Set();
+let occ=[],occGrid=null,dynOcc=[],occStamp=null,occTick=0,nav=null,WALLS=[];const occSkip=new Set(),OG=2,OX0=-19,OZ0=-17,ONX=21,ONZ=16;
 const rc=new THREE.Raycaster(),tv=V();
-function collectOccluders(){const skip=new Set([...occSkip,wraps,itemRoot,fuse,santa.root,dadM.root,deerM.root,door,keyObj,rack,...guns.map(g=>g.g)]);scene.updateMatrixWorld(true);occ=[];
+function collectOccluders(){const skip=new Set([...occSkip,wraps,itemRoot,fuse,santa.root,dadM.root,deerM.root,door,keyObj,rack,...guns.map(g=>g.g)]);scene.updateMatrixWorld(true);occ=[];occGrid=null;
   const walk=o=>{if(skip.has(o))return;if(o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh){const m=Array.isArray(o.material)?o.material[0]:o.material;
     if(!m.transparent&&!m.isShaderMaterial&&o.visible){const b=new THREE.Box3().setFromObject(o),s=b.getSize(V());
       if(s.x<40&&s.z<40&&b.max.x>-18.5&&b.min.x<22&&b.max.z>-16.5&&b.min.z<14&&b.min.y<6.6&&Math.max(s.x,s.y,s.z)>.12)occ.push({o,b})}}o.children.forEach(walk)};walk(scene)}
+function buildOccGrid(dynamicSet){const cells=Array.from({length:ONX*ONZ},()=>[]);dynOcc=[];occStamp=new Int32Array(occ.length);
+  for(let idx=0;idx<occ.length;idx++){const q=occ[idx];if(dynamicSet?.has(q)){dynOcc.push(q);continue}q._i=idx;
+    const i0=clamp(Math.floor((q.b.min.x-OX0)/OG),0,ONX-1),i1=clamp(Math.floor((q.b.max.x-OX0)/OG),0,ONX-1);
+    const j0=clamp(Math.floor((q.b.min.z-OZ0)/OG),0,ONZ-1),j1=clamp(Math.floor((q.b.max.z-OZ0)/OG),0,ONZ-1);
+    for(let j=j0;j<=j1;j++){const r=j*ONX;for(let i=i0;i<=i1;i++)cells[r+i].push(q)}}
+  occGrid=cells}
+function castOne(q,origin,best){const h=rc.ray.intersectBox(q.b,tv);if(!h)return best;if(!q.b.containsPoint(origin)&&h.distanceTo(origin)>rc.far)return best;
+  const r=rc.intersectObject(q.o,false);if(r.length&&r[0].distance<rc.far){rc.far=r[0].distance;return r[0]}return best}
 function castWorld(origin,dir,far){rc.set(origin,dir);rc.far=far;rc.near=0;let best=null;
-  for(const q of occ){const h=rc.ray.intersectBox(q.b,tv);if(!h)continue;if(!q.b.containsPoint(origin)&&h.distanceTo(origin)>rc.far)continue;
-    const r=rc.intersectObject(q.o,false);if(r.length&&r[0].distance<rc.far){best=r[0];rc.far=r[0].distance}}
+  if(!occGrid){for(const q of occ)best=castOne(q,origin,best);return best}
+  const ex=origin.x+dir.x*far,ez=origin.z+dir.z*far;
+  const i0=clamp(Math.floor((Math.min(origin.x,ex)-OX0)/OG),0,ONX-1),i1=clamp(Math.floor((Math.max(origin.x,ex)-OX0)/OG),0,ONX-1);
+  const j0=clamp(Math.floor((Math.min(origin.z,ez)-OZ0)/OG),0,ONZ-1),j1=clamp(Math.floor((Math.max(origin.z,ez)-OZ0)/OG),0,ONZ-1);
+  const tk=++occTick;if(tk>1e9){occStamp.fill(0);occTick=1}
+  for(const q of dynOcc)best=castOne(q,origin,best);
+  for(let j=j0;j<=j1;j++){const r=j*ONX;for(let i=i0;i<=i1;i++){const list=occGrid[r+i];
+    for(let k=0;k<list.length;k++){const q=list[k];if(occStamp[q._i]===occTick)continue;occStamp[q._i]=occTick;best=castOne(q,origin,best)}}}
   return best}
-const canSee=(a,b)=>{const d=b.clone().sub(a),l=d.length();return !castWorld(a,d.divideScalar(l),l-.05)};
+const tv2=V();
+const canSee=(a,b)=>{tv2.subVectors(b,a);const l=tv2.length();return l<.06||!castWorld(a,tv2.divideScalar(l),l-.05)};
 
 /* ================= navigation grid ================= */
 const CS=.2,X0=BOUNDS.x0,Z0=BOUNDS.z0,NX=Math.floor((BOUNDS.x1-X0)/CS)+1,NZ=Math.floor((BOUNDS.z1-Z0)/CS)+1;
@@ -124,7 +143,13 @@ function buildNav(){const Y=new Float32Array(NX*NZ*2).fill(NaN),nb=new Array(NX*
     for(const [di,dj] of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const r=ok(di,dj);if(!r||di&&dj&&!(ok(di,0)&&ok(0,dj)))continue;const k=id(...r);if(Number.isNaN(Y[k])){Y[k]=r[2];q.push(k)}nb[c].push(k)}}
   return{Y,nb,cells:q}}
 const nx_=c=>X0+(c%NX)*CS,nz_=c=>Z0+((c/NX|0)%NZ)*CS;
-function nearest(p){let best=-1,bd=1e9;const l=p.y>FL/2?1:0;for(const c of nav.cells){const d=(nx_(c)-p.x)**2+(nz_(c)-p.z)**2+((nav.Y[c]>FL/2?1:0)!==l?400:0)+(nav.Y[c]-p.y)**2*.5;if(d<bd){bd=d;best=c}}return best}
+function nearest(p){const l=p.y>FL/2?1:0,base=l*NZ*NX,ci=clamp(Math.round((p.x-X0)/CS),0,NX-1),cj=clamp(Math.round((p.z-Z0)/CS),0,NZ-1);
+  let best=-1,bd=1e9;
+  for(let r=0;r<=12;r++){const i0=Math.max(0,ci-r),i1=Math.min(NX-1,ci+r),j0=Math.max(0,cj-r),j1=Math.min(NZ-1,cj+r);
+    for(let j=j0;j<=j1;j++){const row=base+j*NX;for(let i=i0;i<=i1;i++){if(r>0&&i>i0&&i<i1&&j>j0&&j<j1)continue;const c=row+i,y=nav.Y[c];if(Number.isNaN(y))continue;
+      const d=(nx_(c)-p.x)**2+(nz_(c)-p.z)**2+(y-p.y)**2*.5;if(d<bd){bd=d;best=c}}}
+    if(best>=0&&r>0)return best}
+  for(const c of nav.cells){const d=(nx_(c)-p.x)**2+(nz_(c)-p.z)**2+((nav.Y[c]>FL/2?1:0)!==l?400:0)+(nav.Y[c]-p.y)**2*.5;if(d<bd){bd=d;best=c}}return best}
 function walkLine(a,b){const d=Math.hypot(b.x-a.x,b.z-a.z),n=Math.ceil(d/.1);let y=a.y;for(let i=1;i<=n;i++){const x=a.x+(b.x-a.x)*i/n,z=a.z+(b.z-a.z)*i/n;if(blocked(x,z,y,false,true))return false;y=floorAt(x,z,y)}return Math.abs(y-b.y)<.3}
 function findPath(from,to){const s=nearest(from),g=nearest(to);if(s<0||g<0)return[];const open=[[0,s]],came=new Map(),cost=new Map([[s,0]]);
   const push=e=>{open.push(e);let i=open.length-1;while(i>0){const p=i-1>>1;if(open[p][0]<=open[i][0])break;[open[p],open[i]]=[open[i],open[p]];i=p}};
@@ -225,13 +250,16 @@ addEventListener('keydown',e=>{(dadMode?pk:keys)[e.code]=true;if(e.code.startsWi
   if(e.code==='KeyC'){if(S.prone)S.prone=false;else if(S.speed>2.6&&S.cool<=0&&S.onFloor&&!S.vault&&spend(10)){S.slideT=0;S.dir.copy(S.move).normalize();noise(.6,900,.25,'bandpass',1)}}
   if(e.code==='KeyE')interact();if(e.code==='KeyF')fire();if(e.code==='KeyR')reload()});
 addEventListener('keyup',e=>(dadMode?pk:keys)[e.code]=false);addEventListener('blur',()=>{for(const o of[keys,pk])for(const k in o)o[k]=false});
-canvas.addEventListener('mousedown',e=>{if(!e.button&&isRunning())(dadMode?dadFire:fire)()});
-let sens=1,edge=0;try{sens=+localStorage.getItem('sn_sens')||1}catch{}
+const lockHint=el('left:50%;top:42px;transform:translateX(-50%);font-size:12px;letter-spacing:.08em;padding:3px 10px;border-radius:4px;background:#0009;border:1px solid #c9a86a55;display:none','画面をクリックしてカーソルを固定（矢印キーでも操作可）');
+const isLocked=()=>document.pointerLockElement===canvas;
+function requestLock(){if(over||!isRunning())return;try{const p=canvas.requestPointerLock?.();if(p&&typeof p.catch==='function')p.catch(()=>{})}catch{}}
+document.addEventListener('pointerlockchange',()=>{canvas.style.cursor=isLocked()?'none':isRunning()?'crosshair':'';lockHint.style.display=isRunning()&&!over&&!mission.intro&&!isLocked()?'block':'none'});
+canvas.addEventListener('mousedown',e=>{if(e.button||!isRunning()||over)return;if(!isLocked()){requestLock();return}(dadMode?dadFire:fire)()});
+let sens=1;try{sens=+localStorage.getItem('sn_sens')||1}catch{}
 const turnView=(dx,dy)=>{const k=.0023*sens;if(dadMode){pyaw-=dx*k;ppitch=clamp(ppitch-dy*k,-1.3,1.3)}else{yaw-=dx*k;pitch=clamp(pitch-dy*k,-1.45,1.45)}};
-/* moving the mouse over the game turns the view; resting it at the left or right edge keeps turning */
-addEventListener('mousemove',e=>{edge=0;if(!isRunning()||e.target!==canvas)return;turnView(e.movementX,e.movementY);const m=innerWidth*.04;edge=e.clientX<m?-1:e.clientX>innerWidth-m?1:0});
-document.addEventListener('mouseleave',()=>edge=0);
-addEventListener('wheel',e=>{if(!isRunning()||over)return;e.preventDefault();const u=e.deltaMode?30:1;turnView(e.deltaX*u*1.4,e.deltaY*u*1.4)},{passive:false});
+/* FPS mouse look while pointer is locked; fallback to arrow keys or drag when unlocked */
+addEventListener('mousemove',e=>{if(!isRunning()||over)return;if(isLocked()){turnView(clamp(e.movementX,-400,400),clamp(e.movementY,-400,400))}else if(e.buttons&1&&e.target===canvas){turnView(clamp(e.movementX,-200,200),clamp(e.movementY,-200,200))}});
+addEventListener('wheel',e=>{if(!isRunning()||over)return;e.preventDefault();if(!isLocked()){const u=e.deltaMode?30:1;turnView(e.deltaX*u*1.4,e.deltaY*u*1.4)}},{passive:false});
 
 /* ================= Santa: update ================= */
 function unstick(p,y,low){if(!blocked(p.x,p.z,y,low))return;for(let r=.05;r<=.8;r+=.05)for(let a=0;a<6.28;a+=.5){const x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r;if(!blocked(x,z,y,low)){p.x=x;p.z=z;return}}}
@@ -384,7 +412,7 @@ function dadHud(dt){
   vig.style.opacity=0;peek.style.display='none';for(const d of[hpS.d,hpD.d,keyEl,slots,senseEl])d.style.visibility='hidden';
   hpT.set(D.stam);hpT.d.querySelector('i').style.background=D.tired?'#d8803c':'#5fb0d8';
   gauge.style.display=shown&&!over?'block':'none';gauge.querySelector('i').style.width=clamp(S.hp,0,100)+'%';gauge.querySelector('span').textContent=Math.ceil(S.hp);
-  heartsEl.innerHTML='<div style="font-size:12px;letter-spacing:0;text-align:right">サンタの残り　配達 '+S.delivered+'/4</div>'+[0,1,2].map(i=>`<span style="color:${i<S.hearts?'#e8463c':'#3a4152'}">♥</span>`).join('');
+  {const hk='d'+S.hearts+':'+S.delivered;if(heartsEl.dataset.k!==hk){heartsEl.dataset.k=hk;heartsEl.innerHTML='<div style="font-size:12px;letter-spacing:0;text-align:right">サンタの残り　配達 '+S.delivered+'/4</div>'+[0,1,2].map(i=>`<span style="color:${i<S.hearts?'#e8463c':'#3a4152'}">♥</span>`).join('')}}
   viewEl.textContent=(pview?'一人称':'三人称')+'　V：切り替え';ammoEl.textContent=D.gun?(D.reload?'込めています…':`弾 ${D.ammo} / 2`):'素手（銃は書斎）';
   cross.style.display=over?'none':'';
   promptEl.textContent=over?'':power.off&&nearFuse(D.pos)?'E：ブレーカーを戻す':dadRack()&&guns.some(g=>!g.owner)?'E：ショットガンを取る':dadCloset()?'E：クローゼットを開ける':dadDoor()?(dadDoor().isOpen?'E：ドアを閉める':'E：ドアを開ける'):'';
@@ -581,7 +609,7 @@ function update(t,dt){
     const idle={speed:0,running:false,crouch:false,prone:false,roll:null,slide:false,airborne:false,vy:0,look:0,dead:0};
     dadM.update(dt,{...idle,x:D.pos.x,y:D.pos.y,z:D.pos.z,heading:D.heading});deerM.update(dt,{...idle,x:R.x,y:0,z:R.z,heading:R.heading,block:0});
     mission.update(dt,false,keys);subT-=dt;if(subT<=0)sub.textContent='';return}
-  if(run){doors?.update(dt);for(const c of closets)c.tick(dt);if(edge&&!over)turnView(edge*900*dt,0);updatePower(dt)}
+  if(run){doors?.update(dt);for(const c of closets)c.tick(dt);updatePower(dt)}
   const now=performance.now();if(run&&!over&&!net)S.real+=Math.min(.25,(now-lastNow)/1000);lastNow=now;
   if(run){time+=dt;
     if(!over){S.clock+=dt;if(S.inv>0)S.inv-=dt;
@@ -632,9 +660,11 @@ function update(t,dt){
   hpT.set(S.stam);hpT.d.querySelector('i').style.background=S.tired?'#d8803c':'#5fb0d8';keyEl.textContent=S.key?'ラックの鍵':'';
   /* HUD */
   hideHud(!!S.finale);
-  {const m=Math.min(360,Math.floor(S.clock/NIGHT*360));clockEl.textContent=`AM ${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
-    const sm=document.createElement('div');sm.style.cssText='font-size:14px;letter-spacing:.1em;color:#c9d2e8';sm.textContent=`タイム ${Math.floor(elapsed()/60)}:${String(Math.floor(elapsed()%60)).padStart(2,'0')}`;clockEl.append(sm);clockEl.style.color=m>=300?'#ff8a70':'#eee9dd'}
-  heartsEl.innerHTML=[0,1,2].map(i=>`<span style="color:${i<S.hearts?'#e8463c':'#3a4152'}">♥</span>`).join('');
+  {const m=Math.min(360,Math.floor(S.clock/NIGHT*360)),elS=Math.floor(elapsed()),ck=m+':'+elS;
+    if(clockEl.dataset.k!==ck){clockEl.dataset.k=ck;if(!clockEl._t){clockEl.textContent='';clockEl._t=document.createElement('div');clockEl._s=document.createElement('div');clockEl._s.style.cssText='font-size:14px;letter-spacing:.1em;color:#c9d2e8';clockEl.append(clockEl._t,clockEl._s)}
+      clockEl._t.textContent=`AM ${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;clockEl._s.textContent=`タイム ${Math.floor(elS/60)}:${String(elS%60).padStart(2,'0')}`;clockEl.style.color=m>=300?'#ff8a70':'#eee9dd'}}
+  if(!dadMode){const hk='s'+S.hearts;if(heartsEl.dataset.k!==hk){heartsEl.dataset.k=hk;heartsEl.innerHTML=[0,1,2].map(i=>`<span style="color:${i<S.hearts?'#e8463c':'#3a4152'}">♥</span>`).join('')}}
+  lockHint.style.display=isRunning()&&!over&&!inIntro&&!isLocked()?'block':'none';
   senseEl.style.display=net?'none':'';
   if(!dadMode&&(run||force))map.draw(dt,{x:pos.x,z:pos.z,y:S.feet,heading:face,kids:mission.test.KIDS});
   hpS.set(S.hp);hpD.set(D.hp);hpD.d.style.display=D.hp<100||D.sees||D.state==='hunt'?'':'none';
@@ -652,14 +682,14 @@ function update(t,dt){
 }
 const HUD=()=>[hpS.d,hpD.d,hpT.d,slots,keyEl,viewEl,ammoEl,promptEl,cross,senseEl,clockEl,heartsEl,map.el];let hidden=false;
 function hideHud(v){if(v===hidden)return;hidden=v;for(const d of HUD())d.style.visibility=v?'hidden':''}
-function init(tops){keySpots=keySpots.concat([['table',5.2,-7.6],['console',5.35,2.95],['side',-1.65,1.55],['uc',2,-2.75],['d1',-2.4,3.6],['d2',-1,4.4],['d3',-3,-9.9]].filter(q=>tops[q[0]]!=null).map(([k,x,z])=>[x,tops[k]+.03,z]));WALLS=solids.filter(([a,b,c,d])=>Math.min(b-a,d-c)<=.16);collectOccluders();closets=placeClosets({scene,solids,FL,WALLS,HOLES,occ,blocked,floorAt});collectOccluders();nav=buildNav();doors=createDoors({scene,solids,FL,HOLES,occ,noise,thud,clearHoles:b=>{const e=b.clone().expandByScalar(.05);for(let i=holes.length-1;i>=0;i--)if(e.containsPoint(holes[i].position)){scene.remove(holes[i]);holes[i].geometry.dispose();holes.splice(i,1)}}});mission.init(tops);bot=createBot({power,flipBreaker,BOX,S,D,pos,FL,keys:botKeys,mission,sPos,findPath,blocked,wallBetween,canSee,useItem,takeItem,nearLoose,enterCloset,leaveHide,tryLeave,nearSleigh:()=>nearSleigh(),closets:()=>closets,doors:()=>doors,nav:()=>nav,nx:nx_,nz:nz_,over:()=>over,yaw:v=>yaw=v,jump(){if(S.onFloor&&!S.prone){S.vy=3.7;S.onFloor=false}}});reset()}
+function init(tops){keySpots=keySpots.concat([['table',5.2,-7.6],['console',5.35,2.95],['side',-1.65,1.55],['uc',2,-2.75],['d1',-2.4,3.6],['d2',-1,4.4],['d3',-3,-9.9]].filter(q=>tops[q[0]]!=null).map(([k,x,z])=>[x,tops[k]+.03,z]));WALLS=solids.filter(([a,b,c,d])=>Math.min(b-a,d-c)<=.16);collectOccluders();closets=placeClosets({scene,solids,FL,WALLS,HOLES,occ,blocked,floorAt});collectOccluders();nav=buildNav();doors=createDoors({scene,solids,FL,HOLES,occ,noise,thud,clearHoles:b=>{const e=b.clone().expandByScalar(.05);for(let i=holes.length-1;i>=0;i--)if(e.containsPoint(holes[i].position)){scene.remove(holes[i]);holes[i].geometry.dispose();holes.splice(i,1)}}});buildOccGrid(new Set(doors.list.map(d=>d.q)));mission.init(tops);bot=createBot({power,flipBreaker,BOX,S,D,pos,FL,keys:botKeys,mission,sPos,findPath,blocked,wallBetween,canSee,useItem,takeItem,nearLoose,enterCloset,leaveHide,tryLeave,nearSleigh:()=>nearSleigh(),closets:()=>closets,doors:()=>doors,nav:()=>nav,nx:nx_,nz:nz_,over:()=>over,yaw:v=>yaw=v,jump(){if(S.onFloor&&!S.prone){S.vy=3.7;S.onFloor=false}}});reset()}
 const map=createMap({FL,getWalls:()=>WALLS});
 const mission=createMission({checkpoint:()=>store(snapshot()),scene,FL,S,pos,santa,say,noise,click,thud,blocked,wallBetween,sPos,alarm,nearSleigh:()=>nearSleigh(),nearWindow:()=>nearWindow(),shake:v=>shake=v,puff,
   reachable:p=>{if(blocked(p.x,p.z,p.y))return false;const c=nearest(p);return Math.hypot(nx_(c)-p.x,nz_(c)-p.z)<.3&&Math.abs(nav.Y[c]-p.y)<.3},
   afterIntro(){yaw=0;S.heading=Math.PI;pitch=-.15;camD=1.6;S.wake=10;say('手紙を読んで、散らばったプレゼントを子供たちに届けよう。',5)}});
 occSkip.add(mission.root);hideHud(true);
 reset();
-return{startNet,stopNet,netReceive,get net(){return net},santa,dad:dadM,loadSave,viewPos,get sens(){return sens},set sens(v){sens=v;try{localStorage.setItem('sn_sens',v)}catch{}},get dadMode(){return dadMode},get blackout(){return power.off},setMode(v){setDad(v)},get hasSave(){return!!save},get dimFire(){return mission.dimFire},update,init,reset,get feet(){return S.feet},
+return{requestLock,setTorchShadow(v){torch.castShadow=!!v;torch.shadow.autoUpdate=power.off&&!!v;if(v)torch.shadow.needsUpdate=true},startNet,stopNet,netReceive,get net(){return net},santa,dad:dadM,loadSave,viewPos,get sens(){return sens},set sens(v){sens=v;try{localStorage.setItem('sn_sens',v)}catch{}},get dadMode(){return dadMode},get blackout(){return power.off},setMode(v){setDad(v)},get hasSave(){return!!save},get dimFire(){return mission.dimFire},update,init,reset,get feet(){return S.feet},
   /* hooks for automated tests */
   test:{power,flipBreaker,setPower,torch,maybeOpen,peekInto,get view(){return dadMode?[pyaw,ppitch]:[yaw,pitch]},dadFire,dadUse,pk,botKeys,get bot(){return bot},setLook(y,p){pyaw=y;ppitch=p},get shown(){return shown},get doors(){return doors},useDoor,useItem,findHop,enterCloset,leaveHide,spawnItems,bedAt,blocked,get closets(){return closets},get loose(){return loose},get traps(){return traps},solids,hurt,gameOver,snapshot,mission,alarm,toggleLock,R,door,keyObj,reset(){reset();mission.endIntro();S.wake=0;pos.set(1.6,1.62,-1.3);yaw=2.4;pitch=-.08;S.heading=yaw+Math.PI;camD=2.3;say('',0)},S,D,keys,guns,fire,interact,reload,startRoll,canSee,findPath,get nav(){return nav},get over(){return over},get occ(){return occ.length},
     look(y,p){yaw=y;pitch=p},setView(v){view=v},press(code){force=true;dispatchEvent(new KeyboardEvent('keydown',{code}));keys[code]=false;force=false},

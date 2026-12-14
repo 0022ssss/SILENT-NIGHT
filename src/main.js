@@ -20,10 +20,10 @@ const scene=new THREE.Scene(); scene.background=new THREE.Color(0x070d1c);
 const camera=new THREE.PerspectiveCamera(68,1,.05,90);
 let seed=7; const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
 
-const TL=new THREE.TextureLoader();
-function tex(url,rx=1,ry=1,color=false){const t=TL.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=8;if(color)t.colorSpace=THREE.SRGBColorSpace;return t}
+const TL=new THREE.TextureLoader(),texList=[];
+function tex(url,rx=1,ry=1,color=false){const t=TL.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=8;if(color)t.colorSpace=THREE.SRGBColorSpace;texList.push(t);return t}
 function pbr(k,rx,ry,o={}){return new THREE.MeshStandardMaterial({map:tex(A[k+'_c'],rx,ry,true),normalMap:tex(A[k+'_n'],rx,ry),roughnessMap:tex(A[k+'_r'],rx,ry),...o})}
-function canvasTex(w,h,draw,rx=1,ry=1){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=8;return t}
+function canvasTex(w,h,draw,rx=1,ry=1){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=8;texList.push(t);return t}
 const std=(color,o={})=>new THREE.MeshStandardMaterial({color,roughness:.75,...o});
 function box(w,h,d,mat,x,y,z,o={}){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=o.cast??true;m.receiveShadow=true;(o.to||scene).add(m);return m}
 let WY=0,WH=3.1;const FL=3.25;const solids=[]; const solid=(x0,x1,z0,z1,y0=WY-1,y1=WY+2.2)=>solids.push([x0,x1,z0,z1,y0,y1]);
@@ -360,12 +360,15 @@ let upstairs=false,lx=1e9,lz=1e9,lf=1e9,lq=-1;
 function lights(feet,fl){upstairs=feet>FL/2;const vx=game.viewPos.x,vz=game.viewPos.z,lim=Q[q].lights;
   if(Math.hypot(vx-lx,vz-lz)>.2||Math.abs(feet-lf)>.3||q!==lq){lx=vx;lz=vz;lf=feet;lq=q;
     const d=LAMPS.map(([x,y,z],k)=>[Math.hypot(x-vx,z-vz)+5*Math.abs((y>FL?FL:0)-feet),k]).sort((a,b)=>a[0]-b[0]),edge=d[Math.min(lim,d.length-1)][0],near=new Map(d.slice(0,lim).map(([v,k])=>[k,Math.min(1,(edge-v)/2.5)]));
-    for(const s of pool)if(!near.has(s.k))s.k=-1;const used=new Set(pool.map(s=>s.k));const free=[...near.keys()].filter(k=>!used.has(k));
-    for(const s of pool){if(s.k<0)s.k=free.shift()??-1;if(s.k<0){s.base=0;s.l.intensity=0;continue}const [x,y,z,c,i,r]=LAMPS[s.k];s.l.position.set(x,y,z);s.l.color.set(c);s.l.distance=r;s.base=i*near.get(s.k)}}
-  for(const s of pool)s.l.intensity=s.base;
+    for(let idx=0;idx<lim;idx++){const s=pool[idx];if(!near.has(s.k))s.k=-1}
+    const used=new Set();for(let idx=0;idx<lim;idx++)used.add(pool[idx].k);
+    const free=[...near.keys()].filter(k=>!used.has(k));
+    for(let idx=0;idx<lim;idx++){const s=pool[idx];if(s.k<0)s.k=free.shift()??-1;if(s.k<0){s.base=0;s.l.intensity=0;continue}const [x,y,z,c,i,r]=LAMPS[s.k];s.l.position.set(x,y,z);s.l.color.set(c);s.l.distance=r;s.base=i*near.get(s.k)}}
+  for(let idx=0;idx<lim;idx++){const s=pool[idx];s.l.intensity=s.base}
   fireL.intensity=13*fl*Math.max(0,1-feet/1.6)}
 
 /* ---------- models ---------- */
+const f0=new THREE.Group(),f1=new THREE.Group();scene.add(f0,f1);
 const tops={};const loader=new GLTFLoader();loader.setMeshoptDecoder(MeshoptDecoder);
 async function model(name,x,y,z,ry=0,o={}){
   const u=A.models[name],buf=u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength);
@@ -373,7 +376,7 @@ async function model(name,x,y,z,ry=0,o={}){
   g.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3());
   if(o.on)y=tops[o.on]??y;g.position.set(x-c.x,y-(o.hang?b.max.y:b.min.y),z-c.z);
   if(o.id)tops[o.id]=y+b.max.y-b.min.y;
-  g.traverse(m=>{if(m.isMesh){m.castShadow=!o.hang;m.receiveShadow=true}});scene.add(g);
+  g.traverse(m=>{if(m.isMesh){m.castShadow=!o.hang;m.receiveShadow=true}});(y>FL-.5?f1:f0).add(g);
   if(o.solid){g.updateMatrixWorld(true);const k=new THREE.Box3().setFromObject(g),f=y>FL-.5?FL:0;solid(k.min.x,k.max.x,k.min.z,k.max.z,f-1,f+2.2);solids[solids.length-1].h=k.max.y-f}
   return g}
 const jobs=[
@@ -410,18 +413,21 @@ const jobs=[
 const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));
 const bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.5,.45,.9);composer.addPass(bloom);composer.addPass(new OutputPass());
 const Q=[
-  {px:.5,moon:0,pt:0,bloom:false,snow:300,lights:3,torch:false},
-  {px:.65,moon:0,pt:0,bloom:false,snow:900,lights:5,torch:false},
-  {px:.85,moon:1024,pt:0,bloom:true,snow:2200,lights:7,torch:true},
-  {px:1,moon:2048,pt:512,bloom:true,snow:4000,lights:9,torch:true},
-  {px:1.5,moon:4096,pt:1024,bloom:true,snow:6000,lights:9,torch:true}
+  {px:.5,moon:0,pt:0,bloom:false,snow:300,lights:3,torch:false,low:true,aniso:1},
+  {px:.65,moon:0,pt:0,bloom:false,snow:900,lights:5,torch:false,low:true,aniso:2},
+  {px:.85,moon:1024,pt:0,bloom:true,snow:2200,lights:7,torch:true,low:false,aniso:4},
+  {px:1,moon:2048,pt:512,bloom:true,snow:4000,lights:9,torch:true,low:false,aniso:8},
+  {px:1.5,moon:4096,pt:1024,bloom:true,snow:6000,lights:9,torch:true,low:false,aniso:8}
 ];
 let q=1;try{const v=+localStorage.getItem('sn_q');if(localStorage.getItem('sn_q')!==null&&Q[v])q=v}catch{}
 let bright=1.45;
 function setShadow(l,size){l.castShadow=!!size;if(size&&l.shadow.mapSize.x!==size){l.shadow.mapSize.set(size,size);l.shadow.map?.dispose();l.shadow.map=null}}
 function apply(){const c=Q[q],pr=Math.min(devicePixelRatio,c.px);renderer.setPixelRatio(pr);renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(pr);composer.setSize(innerWidth,innerHeight);
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();setShadow(moonL,c.moon);setShadow(fireL,c.pt);game.setTorchShadow?.(c.torch);
-  const anyShadow=!!(c.moon||c.pt||c.torch);renderer.shadowMap.autoUpdate=anyShadow;if(!anyShadow)renderer.shadowMap.needsUpdate=false;lq=-1;
+  const anyShadow=!!(c.moon||c.pt||c.torch);renderer.shadowMap.enabled=anyShadow;renderer.shadowMap.autoUpdate=anyShadow;if(!anyShadow)renderer.shadowMap.needsUpdate=false;
+  for(let i=0;i<pool.length;i++){pool[i].l.visible=i<c.lights;if(i>=c.lights){pool[i].k=-1;pool[i].base=0;pool[i].l.intensity=0}}
+  for(const t of texList){if(t.anisotropy!==c.aniso){t.anisotropy=c.aniso;t.needsUpdate=true}}
+  lq=-1;if(!c.low)f0.visible=f1.visible=true;
   bloom.enabled=c.bloom;snowG.setDrawRange(0,c.snow);renderer.toneMappingExposure=bright;
   document.querySelectorAll('[data-q]').forEach(b=>b.classList.toggle('on',+b.dataset.q===q));try{localStorage.setItem('sn_q',q)}catch{}}
 addEventListener('resize',apply);
@@ -567,6 +573,8 @@ function frame(t,dt){
   fill.position.set(camera.position.x,camera.position.y+.25,camera.position.z);fill.intensity=camera.position.distanceTo(_fp)<.6?.2:.8;
   const fl=.85+.09*Math.sin(t*11.3)+.06*Math.sin(t*23.7)+.05*Math.sin(t*5.1);lights(feet,fl);
   const inHouse=vx>-12.1&&vx<16.5&&vz>-10.7&&vz<5.1?1:0;indoorAmt+=(inHouse-indoorAmt)*Math.min(1,dt*6);
+  const nearStairs=vx>7.4&&vx<10.2&&vz>-3.5&&vz<3.4;
+  if(Q[q].low&&inHouse&&!nearStairs){f0.visible=!upstairs;f1.visible=upstairs}else{f0.visible=f1.visible=true}
   const noMoonShadow=!Q[q].moon,dark=game.blackout;
   if(dark){
     hemiL.intensity=THREE.MathUtils.lerp(.38,.14,indoorAmt);

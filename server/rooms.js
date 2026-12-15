@@ -73,20 +73,34 @@ function attachRooms(server, { sameOrigin, clientIp }) {
         if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', message: '部屋がいっぱいです。' });
         const code = newCode();
         ws.ready = false;
+        ws.role = 'santa';
         rooms.set(code, { code, players: [ws], since: Date.now() });
         ws.code = code;
-        send(ws, { t: 'room', code, role: 'santa' });
+        send(ws, { t: 'room', code, role: ws.role });
       } else if (m.t === 'join') {
         leave(ws);
         const room = rooms.get(String(m.code));
         if (!room) return send(ws, { t: 'error', message: 'その部屋はありません。' });
         if (room.players.length >= 2) return send(ws, { t: 'error', message: 'その部屋は満員です。' });
         ws.ready = false;
+        ws.role = room.players[0].role === 'santa' ? 'dad' : 'santa';
         for (const p of room.players) p.ready = false;
         room.players.push(ws);
         ws.code = room.code;
-        send(ws, { t: 'room', code: room.code, role: 'dad' });
+        send(ws, { t: 'room', code: room.code, role: ws.role });
         for (const p of room.players) send(p, { t: 'ready' });
+      } else if (m.t === 'role') {
+        const room = rooms.get(ws.code);
+        if (!room || room.started) return;
+        const want = m.role === 'santa' || m.role === 'dad' ? m.role : null;
+        if (!want || ws.role === want) return;
+        const otherRole = want === 'santa' ? 'dad' : 'santa';
+        ws.role = want;
+        for (const p of room.players) {
+          if (p !== ws) p.role = otherRole;
+          p.ready = false;
+          send(p, { t: 'role', role: p.role });
+        }
       } else if (m.t === 'relay') {
         const d = lobbyData(m.d);
         if (!d) return;
@@ -103,7 +117,7 @@ function attachRooms(server, { sameOrigin, clientIp }) {
       } else if (m.t === 'game') {
         const room = rooms.get(ws.code);
         if (!room?.started) return;
-        const role = room.players[0] === ws ? 'santa' : 'dad';
+        const role = ws.role === 'dad' ? 'dad' : 'santa';
         const d = gameData(m.d, role);
         if (!d) return;
         for (const p of room.players) if (p !== ws) send(p, { t: 'game', d });

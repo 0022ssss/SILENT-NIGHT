@@ -133,3 +133,46 @@ test('match: starts when both are ready, and each role sends only its own messag
   assert.equal(b.inbox.length, 0);
   s.stop();
 });
+
+test('lobby: players can choose or swap roles before match start', async () => {
+  const s = await start(null);
+  const url = s.base.replace('http', 'ws') + '/ws';
+  const open = () => new Promise(r => {
+    const ws = new WebSocket(url);
+    ws.inbox = [];
+    ws.on('message', d => ws.inbox.push(JSON.parse(d)));
+    ws.on('open', () => r(ws));
+  });
+  const wait = () => new Promise(r => setTimeout(r, 150));
+  const say = (ws, o) => ws.send(JSON.stringify(o));
+  const a = await open(), b = await open();
+  say(a, { t: 'create' }); await wait();
+  const code = a.inbox[0].code;
+  // Host switches to dad before guest joins -> guest gets santa
+  say(a, { t: 'role', role: 'dad' }); await wait();
+  assert.equal(a.inbox.at(-1).t, 'role');
+  assert.equal(a.inbox.at(-1).role, 'dad');
+  say(b, { t: 'join', code }); await wait();
+  assert.equal(b.inbox[0].role, 'santa');
+  // Guest swaps to dad -> host becomes santa
+  say(b, { t: 'role', role: 'dad' }); await wait();
+  assert.equal(a.inbox.at(-1).role, 'santa');
+  assert.equal(b.inbox.at(-1).role, 'dad');
+  // Swap again so host=dad, guest=santa, then start and check permissions
+  say(a, { t: 'role', role: 'dad' }); await wait();
+  say(a, { t: 'relay', d: { ready: true } }); say(b, { t: 'relay', d: { ready: true } }); await wait();
+  assert.ok(a.inbox.some(m => m.t === 'start') && b.inbox.some(m => m.t === 'start'));
+  a.inbox.length = b.inbox.length = 0;
+  // Role change is ignored once match started
+  say(a, { t: 'role', role: 'santa' });
+  // Host is now dad (may send hurt, not shot); guest is santa (may send shot, not hurt)
+  say(a, { t: 'game', d: { k: 'ev', e: 'hurt', n: 15 } });
+  say(a, { t: 'game', d: { k: 'ev', e: 'shot', n: 15 } });
+  say(b, { t: 'game', d: { k: 'ev', e: 'shot', n: 20 } });
+  say(b, { t: 'game', d: { k: 'ev', e: 'hurt', n: 20 } });
+  await wait();
+  assert.deepEqual(b.inbox.map(m => m.d?.e), ['hurt']);
+  assert.deepEqual(a.inbox.map(m => m.d?.e), ['shot']);
+  s.stop();
+});
+

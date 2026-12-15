@@ -505,7 +505,7 @@ async function ranking(role,ms){const n=++asked,mine=localTop(role),ticket=run;r
     d||=await api('/api/scores?role='+role);if(n===asked)table(role,d.top,'みんなの記録（上位10人）',ms)}
   catch{if(n===asked)table(role,mine,'この端末の記録（サーバーの記録は読めませんでした）',ms)}}
 /* ---------- result ---------- */
-const hhmm=(c,n)=>{const m=Math.min(360,Math.floor(c/n*360));return`AM ${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`};
+const hhmm=(c,n)=>{const m=Math.min(420,Math.floor(c/n*420));return`AM ${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`};
 function result(reason,asDad,st){
   const title=asDad?(reason==='caught'?pick(['侵入者確保！','なんだこの変態は！','現行犯逮捕！','通報不要、捕獲完了']):reason==='dawn'?'朝まで守り切った！':'逃げられた…'):(reason==='caught'?pick(['捕まった…','身柄を確保されました','サンタ、御用']):reason==='dawn'?'時間切れ':'メリークリスマス！');
   const quote=pick(asDad?(reason==='caught'?L.caught2:reason==='dawn'?L.dawnDad:L.winDad):(reason==='caught'?L.caughtSanta:reason==='dawn'?L.dawnSanta:L.winSanta));
@@ -533,13 +533,14 @@ document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{q=+b.dataset.q;a
 $('#sens').oninput=e=>{game.sens=+e.target.value};$('#setB').addEventListener('click',()=>$('#sens').value=game.sens);
 /* lobby: connecting needs server/index.js; the match starts when both players press ready */
 let lobby=null;
-{let ws=null,timer=0,role='santa',two=false,me=false,you=false,lag='',other='';const msg=t=>$('#netMsg').textContent=t,online=location.protocol.startsWith('http');
+{let ws=null,timer=0,role='santa',inRoom=false,two=false,me=false,you=false,lag='',other='';const msg=t=>$('#netMsg').textContent=t,online=location.protocol.startsWith('http');
 const send=o=>ws?.readyState===1&&ws.send(JSON.stringify(o));
-function draw(){cine.lobby(two);const tag=(n,on,ok,name)=>`<span class="${ok?'ok':''}">${name?`<b>${esc(name)}</b><br>`:''}${n}<br><small>${!on?'待っています…':ok?'準備OK！':'準備中'}</small></span>`,mine=role==='santa';
-  $('#tags').innerHTML=tag('サンタ'+(mine?'（あなた）':''),mine||two,mine?me:you,mine?playerName:other)+(two?tag('父親'+(mine?'':'（あなた）'),true,mine?you:me,mine?other:playerName):'');
+function draw(){cine.lobby(two||role==='dad');const tag=(n,on,ok,name)=>`<span class="${ok?'ok':''}">${name?`<b>${esc(name)}</b><br>`:''}${n}<br><small>${!on?'待っています…':ok?'準備OK！':'準備中'}</small></span>`,mine=role==='santa';
+  $('#tags').innerHTML=tag('サンタ'+(mine?'（あなた）':''),mine||two,mine?me:you,mine?playerName:other)+(two||!mine?tag('父親'+(mine?'':'（あなた）'),!mine||two,mine?you:me,mine?other:playerName):'');
+  $('#roleRow').hidden=!inRoom;$('#roleS').classList.toggle('on',mine);$('#roleD').classList.toggle('on',!mine);
   $('#readyB').hidden=!two;$('#readyB').textContent=me?'準備OKを取り消す':'準備OK';
-  if(two)msg(me&&you?'2人とも準備OK！ まもなく始まります。':'2人そろいました。両方が「準備OK」を押すと始まります。'+lag)}
-function reset(){clearInterval(timer);two=me=you=false;lag=other='';role='santa'}
+  if(two)msg(me&&you?'2人とも準備OK！ まもなく始まります。':'2人そろいました。役職を選んで両方が「準備OK」を押すと始まります。'+lag)}
+function reset(){clearInterval(timer);inRoom=two=me=you=false;lag=other='';role='santa'}
 function leave(){const s=ws;ws=null;s?.close();reset()}
 function start(){me=you=false;stopMusic();sound();clearInterval(timer);$('#menu').classList.remove('lobby');$('#menu').hidden=true;document.activeElement?.blur();
   game.startNet(role,d=>send({t:'game',d}));begin()}
@@ -548,7 +549,8 @@ const open=first=>{leave();draw();msg('接続中…（サーバーが眠って�
   const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
   s.onopen=()=>s.send(JSON.stringify(first));s.onerror=()=>ws===s&&msg('接続できませんでした。');
   s.onmessage=e=>{if(ws!==s)return;const m=JSON.parse(e.data);
-    if(m.t==='room'){role=m.role;$('#netCode').textContent=m.code;msg(role==='santa'?'このコードを友達に伝えてください。':'部屋に入りました。');draw()}
+    if(m.t==='room'){inRoom=true;role=m.role;$('#netCode').textContent=m.code;msg(first.t==='create'?'このコードを友達に伝えてください。役職も選べます。':'部屋に入りました。');draw()}
+    if(m.t==='role'){role=m.role;me=you=false;draw()}
     if(m.t==='ready'){two=true;send({t:'relay',d:{name:playerName}});draw();clearInterval(timer);timer=setInterval(()=>send({t:'relay',d:{ping:performance.now()}}),1500)}
     if(m.t==='relay'){const d=m.d;if(d.ping!=null)send({t:'relay',d:{pong:d.ping}});if(d.pong!=null){lag=`（往復 ${Math.round(performance.now()-d.pong)} ミリ秒）`;draw()}if('ready'in d){you=!!d.ready;draw()}if('name'in d){other=clean(d.name);draw()}}
     if(m.t==='start')start();
@@ -557,8 +559,9 @@ const open=first=>{leave();draw();msg('接続中…（サーバーが眠って�
     else if(m.t==='left'){reset();$('#netCode').textContent='';draw();msg('相手が抜けました。部屋を作り直してください。')}
     if(m.t==='error')msg(m.message)}};
 function openPanel(){stopMusic();panel('net');$('#menu').classList.add('lobby');reset();cine.show('lobby',{two:!online});$('#netCode').textContent='';msg(online?'部屋を作るか、コードを入れて参加してください。':'このファイルを直接開いた状態ではつながりません（見た目の確認用）。サーバーのURLから開いてください。');
-  const offline=()=>{$('#tags').innerHTML=`<span>${playerName?`<b>${esc(playerName)}</b><br>`:''}サンタ</span><span>父親</span>`;$('#readyB').hidden=true};if(online)draw();else{offline();$('#net .pname').oninput=offline}for(const b of['#netMake','#netJoin'])$(b).disabled=!online};
+  const offline=()=>{$('#tags').innerHTML=`<span>${playerName?`<b>${esc(playerName)}</b><br>`:''}サンタ</span><span>父親</span>`;$('#readyB').hidden=true;$('#roleRow').hidden=true};if(online)draw();else{offline();$('#net .pname').oninput=offline}for(const b of['#netMake','#netJoin'])$(b).disabled=!online};
 $('#net .pname').addEventListener('input',()=>{send({t:'relay',d:{name:playerName}});draw()});
+$('#roleS').onclick=()=>send({t:'role',role:'santa'});$('#roleD').onclick=()=>send({t:'role',role:'dad'});
 $('#readyB').onclick=()=>{me=!me;send({t:'relay',d:{ready:me}});draw()};
 $('#netB').onclick=openPanel;
 lobby={quit(){leave();stop()},back(){stop();showMenu('title');panel('net');$('#menu').classList.add('lobby');cine.show('lobby',{two});me=you=false;draw();clearInterval(timer);timer=setInterval(()=>send({t:'relay',d:{ping:performance.now()}}),1500)}};

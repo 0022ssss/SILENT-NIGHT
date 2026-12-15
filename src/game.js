@@ -372,6 +372,13 @@ const dadAhead=max=>{const f=fwdOf(pyaw+Math.PI);let x=D.pos.x,z=D.pos.z;for(let
 function dadUseItem(){if(over||D.stun>0)return;
   if(dadCold()){say('外は寒くて仕掛けられない。',1.6);return}
   const t=D.bag[D.sel];if(!t)return;
+  if(t==='fakeletter'){
+    const ki=mission.nearKidLetter(D.pos);
+    if(ki<0){say('子供部屋の机の手紙の前で使える。',2);return}
+    D.bag.splice(D.sel,1);D.sel=Math.max(0,Math.min(D.sel,D.bag.length-1));
+    if(net)ev({e:'dtrap',id:++dtrapId,type:'fakeletter',kid:ki,p:[r2(D.pos.x),r2(D.pos.y),r2(D.pos.z)]});
+    else mission.swapLetter(ki);
+    click(.5);say(`${mission.kidName(ki)}の手紙を偽物にすり替えた！`,2.4);return}
   D.bag.splice(D.sel,1);D.sel=Math.max(0,Math.min(D.sel,D.bag.length-1));
   const p=dadAhead(.95),g=dadItemModel(t);g.position.copy(p);g.rotation.y=D.heading;dtrapRoot.add(g);
   const q={id:++dtrapId,type:t,g,p,yaw:D.heading};dtraps.push(q);
@@ -490,7 +497,7 @@ function dadHud(dt){
   const at=cold?'寒くて攻撃できない（室内へ）':D.gun?(D.reload?'込めています…':D.ammo||D.reserve?`弾 ${D.ammo} / ${D.reserve}`:'弾切れ'):'素手（銃は書斎）';if(ammoEl.textContent!==at)ammoEl.textContent=at;
   cross.style.display=over||cold?'none':'';
   {const h='d'+D.bag.join()+D.sel;if(slots.dataset.k!==h){slots.dataset.k=h;slots.innerHTML=[0,1,2].map(i=>`<div style="width:84px;height:44px;border:${i===D.sel&&D.bag[i]?'2px solid #ffd860':'1px solid #ddd6'};background:#0009;border-radius:6px;font-size:11px;text-align:center;line-height:1.25;display:flex;flex-direction:column;justify-content:center"><b style="opacity:.6">${i+1}</b>${D.bag[i]?DAD_ITEMS[D.bag[i]][0]:''}</div>`).join('')}}
-  {const dd=dadDoor(),dp=over?'':power.off&&nearFuse(D.pos)?'E：ブレーカーを戻す':nearAmmo()?'E：弾薬を拾う（+4発）':dadRack()&&guns.some(g=>!g.owner)?'E：ショットガンを取る':dadCloset()?'E：クローゼットを開ける':dd?(dd.isOpen?'E：ドアを閉める':'E：ドアを開ける'):'';if(promptEl.textContent!==dp)promptEl.textContent=dp}
+  {const dd=dadDoor(),flk=D.bag[D.sel]==='fakeletter'?mission.nearKidLetter(D.pos):-1,dp=over?'':power.off&&nearFuse(D.pos)?'E：ブレーカーを戻す':flk>=0?`T：${mission.kidName(flk)}の手紙を偽手紙にすり替える`:nearAmmo()?'E：弾薬を拾う（+4発）':dadRack()&&guns.some(g=>!g.owner)?'E：ショットガンを取る':dadCloset()?'E：クローゼットを開ける':dd?(dd.isOpen?'E：ドアを閉める':'E：ドアを開ける'):'';if(promptEl.textContent!==dp)promptEl.textContent=dp}
   map.draw(dt,{x:D.pos.x,z:D.pos.z,y:D.pos.y,heading:D.heading,kids:mission.test.KIDS.map(k=>({x:k.x,z:k.z,name:k.name,done:k.done,read:true}))})}
 function setDad(v){dadMode=v;wasCold=false;coldEl.style.opacity=0;mission.quiet(v);gauge.style.display='none';muted=1;dadM.setFirst(false);
   if(!v){for(const d of[hpS.d,hpD.d,keyEl,slots,senseEl])d.style.visibility=''}}
@@ -556,7 +563,7 @@ function sense(dt){
   if(D.sees&&hunting){D.last.copy(sp);D.lost=0}
   if(D.sus>=1&&!hunting){S.spots++;D.last.copy(sp);if(D.gun){D.state='hunt';say(LINES.see)}else{D.state='arm';say(LINES.see+' '+LINES.gun,3.5);const i=guns.findIndex(g=>!g.owner);D.target=i;goto(RACKPT)}D.lost=0}
 }
-function alarm(){const sp=sPos();if(net&&!dadMode){ev({e:'alarm'});return}if(dadMode){const m=muted;muted=1;say('父親「子供の声だ！」',2.5);muted=m;map.ping(sp.x,sp.z,sp.y);return}D.last.copy(sp);if(D.state==='hunt'||D.state==='arm'){D.lost=0;return}if(D.hp<=0)return;D.sus=Math.max(D.sus,.75);D.state='look';goto(sp);D.wait=4;say('父親「子供の声だ！」',2)}
+function alarm(angryKid){const sp=sPos();if(net&&!dadMode){ev({e:'alarm',kid:angryKid||'',p:[r2(sp.x),r2(sp.y),r2(sp.z)]});return}if(dadMode){const m=muted;muted=1;say(angryKid?`父親「${angryKid}が怒っている！『サンタがここにいる』と言っているぞ！」`:'父親「子供の声だ！」',3);muted=m;map.ping(sp.x,sp.z,sp.y);return}D.last.copy(sp);if(D.hp<=0)return;if(angryKid){D.sus=1;if(D.state!=='arm')D.state=D.gun?'hunt':'arm';D.lost=0;goto(sp);say(`父親「${angryKid}の声だ！ そこにいるんだな！」`,3);return}if(D.state==='hunt'||D.state==='arm'){D.lost=0;return}D.sus=Math.max(D.sus,.75);D.state='look';goto(sp);D.wait=4;say('父親「子供の声だ！」',2)}
 function peekInto(c){D.open={c,t:0};D.openCd=7;goto(c.front)}
 function maybeOpen(chance){if(D.open||D.openCd>0||Math.random()>chance)return false;
   const c=closets.filter(c=>Math.abs(c.f-D.last.y)<.5&&c.front.distanceTo(D.last)<6).sort((a,b)=>a.front.distanceTo(D.last)-b.front.distanceTo(D.last))[0];
@@ -662,11 +669,12 @@ function netReceive(m){if(!net||!m||typeof m!=='object')return;
     if(m.e==='hurt')hurt(clamp(num(m.n),0,60));
     else if(m.e==='closet'){const c=closets[m.i];if(!c)return;c.swing(1.5);noise(.4,600,.4,'bandpass',2);if(S.hide?.c===c){leaveHide();thud(1);shake=.12;say('父親「見つけたぞ！」',2)}}
     else if(m.e==='gone'){const i=traps.findIndex(q=>q.id===m.id);if(i>=0){itemRoot.remove(traps[i].g);traps.splice(i,1)}}
+    else if(m.e==='dtrap'&&m.type==='fakeletter'&&Number.isInteger(m.kid)){mission.swapLetter(m.kid)}
     else if(m.e==='dtrap'&&DAD_ITEMS[m.type]&&Array.isArray(m.p)&&m.p.length===3&&m.p.every(Number.isFinite)){const g=dadItemModel(m.type),p=V(...m.p);g.position.copy(p);g.rotation.y=num(m.yaw);dtrapRoot.add(g);dtraps.push({id:m.id,type:m.type,g,p,yaw:num(m.yaw)})}}
   else{
     if(m.e==='shot'&&D.hp>0){D.hp=Math.max(0,D.hp-clamp(num(m.n),0,60));dadM.hit();vigA=1;shake=.1;if(!D.hp){stun(8,true);say('撃たれて倒れた！ 8秒で起き上がる。',3)}}
     else if(m.e==='stun'){stun(clamp(num(m.t),0,4),false);dadM.hit();say('父親「うおっ！？」',2)}
-    else if(m.e==='alarm'){say('父親「子供の声だ！」',2.5);map.ping(pos.x,pos.z,S.feet)}
+    else if(m.e==='alarm'){const p=Array.isArray(m.p)&&m.p.length>=3?m.p:[pos.x,S.feet,pos.z];say(m.kid?`父親「${m.kid}が怒っている！『サンタがここにいる』と言っているぞ！」`:'父親「子供の声だ！」',3);map.ping(num(p[0]),num(p[2]),num(p[1]))}
     else if(m.e==='trap'&&ITEMS[m.type]&&Array.isArray(m.p)){const g=itemModel(m.type,m.type!=='bell'),p=V(...m.p);g.position.copy(p);if(m.type==='wire')g.rotation.y=num(m.yaw);itemRoot.add(g);traps.push({id:m.id,type:m.type,g,p,yaw:num(m.yaw),t:7,ring:0})}
     else if(m.e==='dgone'){const i=dtraps.findIndex(q=>q.id===m.id);if(i>=0){dtrapRoot.remove(dtraps[i].g);dtraps.splice(i,1)}
       if(Array.isArray(m.p)&&m.p.length>=3)map.ping(num(m.p[0]),num(m.p[2]),num(m.p[1]));

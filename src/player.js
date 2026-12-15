@@ -52,7 +52,8 @@ export function createCharacter(scene,kind){
     g.setAttribute('skinIndex',new THREE.BufferAttribute(bin(d.si,Uint16Array),4));
     g.setAttribute('skinWeight',new THREE.BufferAttribute(bin(d.sw,Float32Array),4));
     g.setIndex(new THREE.BufferAttribute(bin(d.f,Uint32Array),1));g.computeVertexNormals();
-    const m=new THREE.SkinnedMesh(g,MATS[name]());m.castShadow=m.receiveShadow=true;m.frustumCulled=false;root.add(m);m.bind(skeleton,new THREE.Matrix4());meshes[name]=m;
+    g.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,1,0),2.6);
+    const m=new THREE.SkinnedMesh(g,MATS[name]());m.castShadow=m.receiveShadow=true;m.frustumCulled=true;root.add(m);m.bind(skeleton,new THREE.Matrix4());meshes[name]=m;
     if(HEAD.includes(name))headMats.push(m.material);
   }
   /* fur and coat also contain the hat: split those triangles by head weight so first person can hide them */

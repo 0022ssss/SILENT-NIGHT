@@ -46,7 +46,7 @@ const KIDS=[['オリバー',-5.7,-.9,Math.PI/2,'boy',0x8a5a26,0x2c4a74,0x24497a,
   for(const s of[-1,1])ball(bed,.07,bl,s*.09,.66,.5,1,.8,1.5);
   const zz=[0,1,2].map(i=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:zTex,transparent:true,depthWrite:false}));bed.add(s);return s});
   bed.updateMatrixWorld(true);
-  return{name,x,z,desk,lx,lz,tilt,bed,roll,zz,head:bed.localToWorld(V(0,.82,-.62)),want:-1,read:false,done:false,stir:0}});
+  return{name,x,z,desk,lx,lz,tilt,bed,roll,zz,head:bed.localToWorld(V(0,.82,-.62)),want:-1,fake:null,read:false,done:false,stir:0}});
 
 /* ---------- presents ---------- */
 const sparkTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,1,32,32,30);r.addColorStop(0,'#fff6c0');r.addColorStop(.3,'#ffd04088');r.addColorStop(1,'#ffd04000');g.fillStyle=r;g.fillRect(0,0,64,64);g.fillStyle='#fff';g.fillRect(31,8,2,48);g.fillRect(8,31,48,2);return new THREE.CanvasTexture(c)})();
@@ -64,8 +64,8 @@ const prog=el('left:50%;top:69%;transform:translateX(-50%);width:200px;height:10
 const carryEl=el('right:14px;bottom:40px;font-size:14px');
 const skipEl=el('right:16px;top:3vh;z-index:3;font-size:13px;display:none','E／Space：スキップ');
 let hudKey='';
-function hud(){const k=KIDS.map(c=>c.name+c.read+c.done+c.want).join()+S.delivered;if(k===hudKey)return;hudKey=k;
-  list.innerHTML=`配達 ${S.delivered}/4<br>`+KIDS.map(c=>`${c.done?'✔':'・'}${c.name}：${c.done?'届けた':c.read?TOYS[items[c.want].type][0]:'？？？（手紙を読む）'}`).join('<br>')}
+function hud(){const k=KIDS.map(c=>c.name+c.read+c.done+c.want+c.fake).join()+S.delivered;if(k===hudKey)return;hudKey=k;
+  list.innerHTML=`配達 ${S.delivered}/4<br>`+KIDS.map(c=>{const w=c.fake!=null?c.fake:c.want;return`${c.done?'✔':'・'}${c.name}：${c.done?'届けた':c.read&&items[w]?TOYS[items[w].type][0]:'？？？（手紙を読む）'}`}).join('<br>')}
 
 /* ---------- state ---------- */
 let letterT=0,letter=null,carry=null,wrap=null,intro=null,T=0;
@@ -77,15 +77,15 @@ function load(d){intro=null;stopShow();carry=null;wrap=null;letter=null;paper.st
   clearItems();items=d.items.map(o=>{const it=makeItem(o.type,V(...o.spot),o.rot);
     if(o.wrapped){root.remove(it.g);it.g=giftBox(o.type);root.add(it.g);it.wrapped=true}
     it.gone=o.gone;if(o.gone){it.g.position.fromArray(o.at);it.g.rotation.set(0,o.ry,0);it.spark.visible=false}else place(it);return it});
-  d.kids.forEach(([want,read,done],i)=>Object.assign(KIDS[i],{want,read,done,stir:0}))}
+  d.kids.forEach(([want,read,done],i)=>Object.assign(KIDS[i],{want,fake:null,read,done,stir:0}))}
 function makeItems(){clearItems();
   const types=shuffle(TOYS.map((_,i)=>i)).slice(0,8),pool=shuffle(spots.slice()),pick=[];
   for(const min of[4.5,3,1.5]){for(const p of pool){if(pick.length>=8)break;if(!pick.includes(p)&&pick.every(q=>p.distanceTo(q)>min))pick.push(p)}}
   items=types.map((type,i)=>makeItem(type,pick[i],Math.random()*6.28));
-  shuffle([0,1,2,3,4,5,6,7]).slice(0,4).forEach((k,i)=>{KIDS[i].want=k})}
+  shuffle([0,1,2,3,4,5,6,7]).slice(0,4).forEach((k,i)=>{KIDS[i].want=k;KIDS[i].fake=null})}
 function reset(){
   stopShow();carry=null;wrap=null;letter=null;paper.style.display='none';prog.style.display='none';carryEl.textContent='';S.delivered=0;S.carry=false;hudKey='';
-  for(const c of KIDS){c.read=c.done=false;c.stir=0}
+  for(const c of KIDS){c.read=c.done=false;c.fake=null;c.stir=0}
   if(spots.length){makeItems();hud();startIntro()}}
 function init(tops){
   spots=SPOTS.map(([x,z,l])=>V(x,l*FL,z)).filter(C.reachable);
@@ -151,10 +151,16 @@ function introStep(dt,camera){intro.t+=dt;const t=intro.t;
 const flat=(a,x,z)=>Math.hypot(a.x-x,a.z-z);
 const nearItem=()=>{const p=C.sPos();let best=null,d=1.2;for(const it of items){if(it.gone||it===carry)continue;const q=it.g.position,l=flat(q,p.x,p.z);if(l<d&&Math.abs(q.y-S.feet)<1.2&&!C.wallBetween(p.x,p.z,q.x,q.z,S.feet)){d=l;best=it}}return best};
 const nearLetter=()=>{const p=C.sPos();return KIDS.findIndex((c,i)=>!c.done&&Math.abs(letterAt[i].y-S.feet-.7)<1.1&&flat(letterAt[i],p.x,p.z)<1.4&&!C.wallBetween(p.x,p.z,c.lx,c.lz,S.feet))};
+const nearKidLetter=p=>KIDS.findIndex((c,i)=>!c.done&&c.fake==null&&letterAt[i]&&Math.abs(letterAt[i].y-p.y-.7)<1.2&&flat(letterAt[i],p.x,p.z)<1.6&&!C.wallBetween(p.x,p.z,c.lx,c.lz,p.y));
+function swapLetter(i,forced){const c=KIDS[i];if(!c||c.done||!items.length)return -1;
+  let fk=forced!=null&&items[forced]&&forced!==c.want?forced:-1;
+  if(fk<0){const pool=items.map((_,k)=>k).filter(k=>k!==c.want&&!items[k].gone);if(!pool.length)return -1;fk=pool[Math.random()*pool.length|0]}
+  c.fake=fk;hudKey='';hud();return fk}
 const nearKid=()=>{const p=C.sPos();return Math.abs(S.feet-FL)<.3?KIDS.find(c=>flat(p,c.x,c.z)<1.5&&!C.wallBetween(p.x,p.z,c.x,c.z,S.feet)):null};
 const nameOf=it=>TOYS[it.type][0];
 function openLetter(i){const c=KIDS[i];c.read=true;letter=c;letterT=7;click(.4);
-  paper.textContent=`サンタさんへ\n\nことしは いい子にしていました。\n${nameOf(items[c.want])} が ほしいです。\n\n${c.name}より\n\n（E：とじる）`;paper.style.display='block';hud()}
+  const w=c.fake!=null?c.fake:c.want;
+  paper.textContent=`サンタさんへ\n\nことしは いい子にしていました。\n${nameOf(items[w])} が ほしいです。\n\n${c.name}より\n\n（E：とじる）`;paper.style.display='block';hud()}
 const closeLetter=()=>{letter=null;paper.style.display='none'};
 function pickUp(it){carry=it;S.carry=true;it.spark.visible=false;click(.5);say(it.wrapped?`${nameOf(it)}の箱を持った。`:`${nameOf(it)}を拾った。ソリでラッピングする。`)}
 function putDown(){const it=carry,p=C.sPos(),h=S.heading;let x=p.x+Math.sin(h)*.5,z=p.z+Math.cos(h)*.5;if(C.blocked(x,z,S.feet)){x=p.x;z=p.z}
@@ -162,8 +168,11 @@ function putDown(){const it=carry,p=C.sPos(),h=S.heading;let x=p.x+Math.sin(h)*.
 function deliver(c){const it=carry;
   if(!it.wrapped){say('サンタ「このままは渡せない。ソリでラッピングしないと」');return}
   if(c.done){say(`${c.name}にはもう届けた。`);return}
-  if(items[c.want]!==it){c.stir=2.5;noise(.5,900,.4,'bandpass',2);say(`${c.name}「んん……これじゃない……パパぁ……」`,3);C.alarm();return}
-  c.done=true;c.stir=1.5;carry=null;S.carry=false;it.gone=true;S.delivered++;
+  if(items[c.want]!==it){
+    const wasFake=c.fake!=null&&items[c.fake]===it;
+    if(wasFake){c.fake=null;c.read=false;c.stir=4;hudKey='';hud();noise(.6,1100,.6,'bandpass',2);say(`${c.name}「ちがう！！ こんなの頼んでない！ パパ、サンタがここにいるよ！！」`,3.6);C.alarm(c.name);return}
+    c.stir=2.5;noise(.5,900,.4,'bandpass',2);say(`${c.name}「んん……これじゃない……パパぁ……」`,3);C.alarm();return}
+  c.done=true;c.fake=null;c.stir=1.5;carry=null;S.carry=false;it.gone=true;S.delivered++;
   const q=c.bed.localToWorld(V(.12,.73,.45));it.g.position.copy(q);it.g.rotation.set(0,c.bed.rotation.y+.3,0);click(.8);
   C.checkpoint();say(S.delivered>=4?'全員に届けた！ ソリに戻って帰ろう。':`${c.name}に届けた。（${c.name}「……むにゃ……ありがと……」）`,4);hud()}
 /* returns true when the key press was used */
@@ -205,13 +214,13 @@ function hands(camera,face,firstPerson,rolling){if(!carry)return;const g=carry.g
   g.rotation.set(0,face,0);g.updateMatrixWorld(true);
   santa.hold([g.localToWorld(V(-.18,.1,0)),g.localToWorld(V(.18,.1,0))])}
 
-const netState=()=>({items:items.map(it=>{const p=it.g.position;return[it.type,+p.x.toFixed(2),+p.y.toFixed(2),+p.z.toFixed(2),+it.g.rotation.y.toFixed(2),it.wrapped?1:0,it.gone?1:0]}),kids:KIDS.map(c=>[c.want,c.read?1:0,c.done?1:0])});
+const netState=()=>({items:items.map(it=>{const p=it.g.position;return[it.type,+p.x.toFixed(2),+p.y.toFixed(2),+p.z.toFixed(2),+it.g.rotation.y.toFixed(2),it.wrapped?1:0,it.gone?1:0]}),kids:KIDS.map(c=>[c.want,c.read?1:0,c.done?1:0,c.fake==null?-1:c.fake])});
 function netApply(d){if(!Array.isArray(d.items)||d.items.length>12)return;
   if(d.items.length!==items.length||d.items.some((o,i)=>o[0]!==items[i].type||!!o[5]!==items[i].wrapped)){
     if(d.items.some(o=>!TOYS[o[0]]))return;clearItems();items=d.items.map(o=>{const it=makeItem(o[0],V(o[1],o[2],o[3]),o[4]);if(o[5]){root.remove(it.g);it.g=giftBox(o[0]);root.add(it.g);it.wrapped=true}return it})}
   d.items.forEach((o,i)=>{const it=items[i];it.g.position.set(o[1],o[2],o[3]);it.g.rotation.set(0,o[4],0);it.g.visible=true;it.gone=!!o[6];it.spark.visible=!it.gone});
-  d.kids?.forEach(([want,read,done],i)=>KIDS[i]&&Object.assign(KIDS[i],{want,read:!!read,done:!!done}))}
-return{netState,netApply,quiet(v){for(const d of[list,carryEl,paper])d.style.visibility=v?'hidden':''},root,sack,save,load,reset,init,interact,prompt,update,hands,introStep,endIntro,cancelWrap,
+  d.kids?.forEach(([want,read,done,fake],i)=>KIDS[i]&&Object.assign(KIDS[i],{want,read:!!read,done:!!done,fake:fake!=null&&fake>=0?fake:null}))}
+return{netState,netApply,nearKidLetter,swapLetter,kidName:i=>KIDS[i]?.name||'',quiet(v){for(const d of[list,carryEl,paper])d.style.visibility=v?'hidden':''},root,sack,save,load,reset,init,interact,prompt,update,hands,introStep,endIntro,cancelWrap,
   get intro(){return!!intro},get dimFire(){return!!intro&&intro.t>=8&&intro.t<11},get carrying(){return!!carry},get wrapping(){return wrap!=null},
   test:{KIDS,get items(){return items},get carry(){return carry},get spots(){return spots.length},get letterAt(){return letterAt}}};
 }

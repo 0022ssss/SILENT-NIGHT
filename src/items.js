@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 export const ITEMS={bell:['ジングルベル','投げた先に父親をおびき寄せる'],cookie:['クッキーと牛乳','父親が見つけると食べ始める'],orn:['割れないオーナメント','まくと父親が滑る'],wire:['電飾コード','張ると父親がつまずく'],cracker:['クラッカー','近くの父親をひるませる（大きな音）']};
-export const DAD_ITEMS={caltrop:['まきびし','踏んだサンタに小ダメージ＋減速＆通知'],fakeletter:['偽手紙','読んだサンタをひるませて位置を通知'],snare:['足止めトラップ','踏んだサンタを2.5秒動けなくする']};
+export const DAD_ITEMS={caltrop:['まきびし','踏んだサンタに小ダメージ＋減速＆通知'],fakeletter:['偽手紙','子供の机の手紙を偽物にすり替え、怒らせて位置を知る'],snare:['足止めトラップ','踏んだサンタを2.5秒動けなくする']};
 const std=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.5,...o});
 const gold=std(0xe0b34a,{metalness:.9,roughness:.3,emissive:0x3a2804}),white=std(0xf4f2ea),green=std(0x14351c),red=std(0xb3161c,{metalness:.5,roughness:.25,emissive:0x200000}),blue=std(0x1d4f9c,{metalness:.6,roughness:.25}),brown=std(0x9a6a34,{roughness:.9}),choc=std(0x3a2010),steel=std(0x4b525c,{metalness:.9,roughness:.35}),dark=std(0x1e2228,{metalness:.7,roughness:.45});
 const lamp=[0xff4040,0x40e070,0x50a0ff,0xffd040].map(c=>new THREE.MeshBasicMaterial({color:new THREE.Color(c).multiplyScalar(1.8)}));

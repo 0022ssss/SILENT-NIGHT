@@ -6,6 +6,7 @@ import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import A from './assets.js';
 import {createCinema} from './cinema.js';
 import {L,pick} from './lines.js';
@@ -13,7 +14,8 @@ import {createGame} from './game.js';
 import {createYard} from './yard.js';
 
 const $=s=>document.querySelector(s);
-const renderer=new THREE.WebGLRenderer({canvas:$('#c'),antialias:true,powerPreference:'high-performance'});
+let initQ=2;try{const s=localStorage.getItem('sn_q');if(s!==null&&+s>=0&&+s<=5)initQ=+s}catch{}
+const renderer=new THREE.WebGLRenderer({canvas:$('#c'),antialias:initQ>=3,powerPreference:'high-performance'});
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 const scene=new THREE.Scene(); scene.background=new THREE.Color(0x070d1c);
@@ -371,16 +373,23 @@ function lights(feet,fl){upstairs=feet>FL/2;const vx=game.viewPos.x,vz=game.view
 
 /* ---------- models ---------- */
 const f0=new THREE.Group(),f1=new THREE.Group(),decor0=new THREE.Group(),decor1=new THREE.Group();f0.add(decor0);f1.add(decor1);scene.add(f0,f1);
+const proxy0=new THREE.Group(),proxy1=new THREE.Group();proxy0.visible=proxy1.visible=false;scene.add(proxy0,proxy1);
+const proxyMat=new THREE.MeshLambertMaterial({color:0x6b5642});
+const glbCache=new Map();
 const tops={};const loader=new GLTFLoader();loader.setMeshoptDecoder(MeshoptDecoder);
 async function model(name,x,y,z,ry=0,o={}){
-  const u=A.models[name],buf=u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength);
-  const g=(await loader.parseAsync(buf,'')).scene;g.rotation.y=ry;if(o.s)g.scale.setScalar(o.s);
+  let p=glbCache.get(name);
+  if(!p){const u=A.models[name],buf=u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength);p=loader.parseAsync(buf,'').then(r=>r.scene);glbCache.set(name,p)}
+  const g=(await p).clone(true);g.rotation.y=ry;if(o.s)g.scale.setScalar(o.s);
   g.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3());
   if(o.on)y=tops[o.on]??y;g.position.set(x-c.x,y-(o.hang?b.max.y:b.min.y),z-c.z);
   if(o.id)tops[o.id]=y+b.max.y-b.min.y;
   g.traverse(m=>{if(m.isMesh){m.castShadow=!o.hang;m.receiveShadow=true}});
   const up=y>FL-.5;(!o.solid&&!o.id?(up?decor1:decor0):(up?f1:f0)).add(g);
-  if(o.solid){g.updateMatrixWorld(true);const k=new THREE.Box3().setFromObject(g),f=up?FL:0;solid(k.min.x,k.max.x,k.min.z,k.max.z,f-1,f+2.2);solids[solids.length-1].h=k.max.y-f}
+  if(o.solid||o.id){g.updateMatrixWorld(true);const k=new THREE.Box3().setFromObject(g),f=up?FL:0;
+    if(o.solid){solid(k.min.x,k.max.x,k.min.z,k.max.z,f-1,f+2.2);solids[solids.length-1].h=k.max.y-f}
+    const sz=k.getSize(new THREE.Vector3()),ct=k.getCenter(new THREE.Vector3());
+    if(sz.x>.05&&sz.y>.05&&sz.z>.05){const pm=new THREE.Mesh(new THREE.BoxGeometry(sz.x,sz.y,sz.z),proxyMat);pm.position.copy(ct);(up?proxy1:proxy0).add(pm)}}
   return g}
 const jobs=[
  ['sofa_03',0,0,1.5,Math.PI,{solid:1}],['sofa_03',-3.4,0,1,Math.PI/2,{solid:1}],['ArmChair_01',2.9,0,-.8,-Math.PI/3,{solid:1}],['ArmChair_01',-2.6,0,-1.3,Math.PI/5,{solid:1}],['coffee_table_round_01',0,0,-.1,0,{solid:1}],
@@ -423,7 +432,7 @@ const Q=[
   {px:1,moon:2048,pt:512,bloom:true,snow:4000,lights:9,torch:true,low:false,aniso:8,flat:false,perf:false},
   {px:1.5,moon:4096,pt:1024,bloom:true,snow:6000,lights:9,torch:true,low:false,aniso:8,flat:false,perf:false}
 ];
-let q=2,flatOn=false,perfOn=false;try{const v=+localStorage.getItem('sn_q');if(localStorage.getItem('sn_q')!==null&&Q[v])q=v}catch{}
+let q=initQ,flatOn=false,perfOn=false,fpsCap=0;try{const f=+localStorage.getItem('sn_fps');if(f===30||f===60)fpsCap=f}catch{}
 let bright=1.45;
 const lambertMap=new WeakMap();
 function lambertOf(m){if(!m||(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial))return m;let l=lambertMap.get(m);
@@ -432,7 +441,6 @@ function lambertOf(m){if(!m||(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMateri
     l=new THREE.MeshLambertMaterial({color:col,map:keep?m.map:null,vertexColors:!!m.vertexColors,side:m.side,transparent:m.transparent,opacity:m.opacity,depthWrite:m.depthWrite,alphaTest:m.alphaTest,emissive:m.emissive?m.emissive.clone():new THREE.Color(0),emissiveIntensity:m.emissiveIntensity||0});
     lambertMap.set(m,l)}return l}
 function setPerf(on){if(on===perfOn)return;perfOn=on;
-  decor.visible=decor0.visible=decor1.visible=!on;
   fireL.visible=!on;sleighL.visible=!on;
   if(on){fireL.intensity=0;sleighL.intensity=0}else sleighL.intensity=2.2;
   fill.distance=on?9:3.5;
@@ -454,10 +462,14 @@ function apply(){const c=Q[q],pr=Math.min(devicePixelRatio,c.px);renderer.setPix
   const anyShadow=!!(c.moon||c.pt||c.torch);renderer.shadowMap.enabled=anyShadow;renderer.shadowMap.autoUpdate=anyShadow;if(!anyShadow)renderer.shadowMap.needsUpdate=false;
   for(let i=0;i<pool.length;i++){pool[i].l.visible=i<c.lights;if(i>=c.lights){pool[i].k=-1;pool[i].base=0;pool[i].l.intensity=0}}
   for(const t of texList){if(t.anisotropy!==c.aniso){t.anisotropy=c.aniso;t.needsUpdate=true}}
+  decor.visible=decor0.visible=decor1.visible=!c.flat;
   if(!c.perf)setPerf(false);setFlat(c.flat);if(c.perf)setPerf(true);
-  lq=-1;if(!c.low)f0.visible=f1.visible=true;
-  bloom.enabled=c.bloom;snow.visible=c.snow>0;snowG.setDrawRange(0,c.snow);renderer.toneMappingExposure=bright;
-  document.querySelectorAll('[data-q]').forEach(b=>b.classList.toggle('on',+b.dataset.q===q));try{localStorage.setItem('sn_q',q)}catch{}}
+  if(c.perf){f0.visible=f1.visible=false;proxy0.visible=proxy1.visible=true}else{proxy0.visible=proxy1.visible=false;if(!c.low)f0.visible=f1.visible=true}
+  lq=-1;bloom.enabled=c.bloom;snow.visible=c.snow>0;snowG.setDrawRange(0,c.snow);renderer.toneMappingExposure=bright;
+  document.querySelectorAll('[data-q]').forEach(b=>b.classList.toggle('on',+b.dataset.q===q));
+  document.querySelectorAll('[data-fps]').forEach(b=>b.classList.toggle('on',+b.dataset.fps===fpsCap));
+  try{localStorage.setItem('sn_q',q)}catch{}}
+document.querySelectorAll('[data-fps]').forEach(b=>b.onclick=()=>{fpsCap=+b.dataset.fps;try{localStorage.setItem('sn_fps',fpsCap)}catch{};apply()});
 addEventListener('resize',apply);
 
 /* ---------- sound (synthesised) ---------- */
@@ -590,6 +602,31 @@ $('#netMake').onclick=()=>open({t:'create'});$('#netJoin').onclick=()=>open({t:'
 $('#net .back').addEventListener('click',()=>{leave();$('#menu').classList.remove('lobby');cine.show('home')})}
 $('#br').oninput=e=>{bright=+e.target.value;renderer.toneMappingExposure=bright};
 const fill=new THREE.PointLight(0xffd9b0,.8,3.5,2);scene.add(fill);
+const archRoots=scene.children.filter(o=>o!==decor&&o!==f0&&o!==f1&&o!==proxy0&&o!==proxy1&&o!==snow&&o!==moon&&o!==star&&!o.isLight);
+function mergeGroup(roots,target){
+  scene.updateMatrixWorld(true);
+  const buckets=new Map();
+  const walk=o=>{
+    if(o.isMesh&&!o.isInstancedMesh&&!o.isSkinnedMesh&&o.geometry?.attributes?.position&&o.material&&!Array.isArray(o.material)&&!o.material.isShaderMaterial&&!o.material.userData?.keepMap){
+      const k=o.material.id+'|'+(o.castShadow?1:0)+'|'+(o.receiveShadow?1:0);
+      let b=buckets.get(k);if(!b){b={mat:o.material,cast:o.castShadow,recv:o.receiveShadow,list:[]};buckets.set(k,b)}
+      b.list.push(o)}
+    for(let i=0;i<o.children.length;i++)walk(o.children[i])};
+  for(const r of roots)walk(r);
+  for(const b of buckets.values()){
+    if(b.list.length<2)continue;
+    const hasUv=b.list.every(m=>!!m.geometry.attributes.uv);
+    const geos=[];
+    for(const m of b.list){
+      const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
+      if(!g.attributes.normal)g.computeVertexNormals();
+      for(const a of Object.keys(g.attributes))if(a!=='position'&&a!=='normal'&&!(hasUv&&a==='uv'))g.deleteAttribute(a);
+      g.applyMatrix4(m.matrixWorld);geos.push(g)}
+    const merged=mergeGeometries(geos,false);
+    for(const g of geos)g.dispose();
+    if(!merged)continue;
+    const mesh=new THREE.Mesh(merged,b.mat);mesh.castShadow=b.cast;mesh.receiveShadow=b.recv;target.add(mesh);
+    for(const m of b.list)m.parent?.remove(m)}}
 const game=createGame({scene,camera,canvas:cv,solids,FL,pos,WINDOWS,HOLES,onOver,isRunning:()=>running,sound:()=>ac});
 addEventListener('keydown',e=>{if($('#menu').hidden)return;const list=[...document.querySelectorAll('#menu button')].filter(b=>!b.disabled&&b.offsetParent);const i=list.indexOf(document.activeElement);
   if(e.code==='ArrowDown'||e.code==='ArrowUp'){e.preventDefault();const b=list[(i+(e.code==='ArrowDown'?1:-1)+list.length)%list.length];b?.focus();bell(1320,.03,.25)}
@@ -606,7 +643,8 @@ function frame(t,dt){
   const fl=pf?1:.85+.09*Math.sin(t*11.3)+.06*Math.sin(t*23.7)+.05*Math.sin(t*5.1);lights(feet,fl);
   const inHouse=vx>-12.1&&vx<16.5&&vz>-10.7&&vz<5.1?1:0;indoorAmt+=(inHouse-indoorAmt)*Math.min(1,dt*6);
   const nearStairs=vx>7.4&&vx<10.2&&vz>-3.5&&vz<3.4;
-  if(Q[q].low&&inHouse&&!nearStairs){f0.visible=!upstairs;f1.visible=upstairs}else{f0.visible=f1.visible=true}
+  if(pf){f0.visible=f1.visible=false;if(inHouse&&!nearStairs){proxy0.visible=!upstairs;proxy1.visible=upstairs}else{proxy0.visible=proxy1.visible=true}}
+  else{proxy0.visible=proxy1.visible=false;if(Q[q].low&&inHouse&&!nearStairs){f0.visible=!upstairs;f1.visible=upstairs}else{f0.visible=f1.visible=true}}
   streetL.visible=!pf&&!(Q[q].flat&&inHouse);
   const noMoonShadow=!Q[q].moon,dark=game.blackout,nvg=!!game.nvg;
   if(nvg){
@@ -626,7 +664,7 @@ function frame(t,dt){
       else if(noMoonShadow)fill.intensity*=THREE.MathUtils.lerp(1,.55,indoorAmt);
     }
   }
-  if(!pf){const dim=game.dimFire;if(dim)fireL.intensity*=.22;flames.forEach(m=>{m.uniforms.t.value=t;const f=m.userData.mesh;f.scale.setScalar(dim?.45:1);f.position.y=dim?.28:.5});bulbMats.forEach((m,i)=>m.emissiveIntensity=dark?.05:2.6+1.4*Math.sin(t*1.7+i*1.9))}
+  if(!pf&&!Q[q].flat){const dim=game.dimFire;if(dim)fireL.intensity*=.22;flames.forEach(m=>{m.uniforms.t.value=t;const f=m.userData.mesh;f.scale.setScalar(dim?.45:1);f.position.y=dim?.28:.5});bulbMats.forEach((m,i)=>m.emissiveIntensity=dark?.05:2.6+1.4*Math.sin(t*1.7+i*1.9))}
   const sn=Q[q].snow;if(sn>0){const a=snowG.attributes.position,n=Math.min(a.count,sn);
     for(let i=0;i<n;i++){let y=a.getY(i)-dt*(.35+(i%7)*.04);if(y<0)y+=8;a.setY(i,y);a.setX(i,a.getX(i)+Math.sin(t+i)*dt*.08)}
     if(a.clearUpdateRanges){a.clearUpdateRanges();a.addUpdateRange(0,n*3)}a.needsUpdate=true}
@@ -634,10 +672,10 @@ function frame(t,dt){
   Q[q].bloom?composer.render():renderer.render(scene,camera);
 }
 let last=performance.now();
-function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;frame(now/1000,dt);requestAnimationFrame(loop)}
+function loop(now){requestAnimationFrame(loop);if(fpsCap&&now-last<1000/fpsCap-1.5)return;const dt=Math.min(.05,(now-last)/1000);last=now;frame(now/1000,dt)}
 window.SN={get lobby(){return lobby},renderer,cine,WINDOWS,HOLES,solids,pos,blocked,floorAt,game,view(x,z,y,p,h=0){game.test.place(x,z,h);game.test.look(y,p)},quality(n){q=n;apply()},draw(t=3){frame(t,0.016)},title(v){mode=v?'title':'game'},ready:false};
 (async()=>{try{
   let n=0;const step=async j=>{await model(...j);$('#go').textContent=`読み込み中 ${++n}/${jobs.length}`};
   await Promise.all(jobs.filter(j=>!j[5]?.on).map(step));await Promise.all(jobs.filter(j=>j[5]?.on).map(step));window.SN.tops=tops;for(const [d,x,z,n,a] of[['d1',-2.4,3.8,'Oliver',.3],['d2',-1.2,4.4,'Emma',-.2],['d3',-3.2,-9.9,'Noah',.15],['d4',6.4,-10.1,'Lily',-.3]])letter(x,tops[d]+.004,z,n,a);
-  game.init(tops);apply();try{renderer.compile(scene,camera)}catch{}cine.show('home');$('#go').textContent='ゲームスタート';$('#go').disabled=false;$('#contB').hidden=!game.hasSave;$('#go').focus();window.SN.ready=true;if(!location.hash.includes('test'))requestAnimationFrame(loop);
+  game.init(tops);mergeGroup(archRoots,scene);mergeGroup([decor],decor);mergeGroup([proxy0],proxy0);mergeGroup([proxy1],proxy1);apply();try{renderer.compile(scene,camera)}catch{}cine.show('home');$('#go').textContent='ゲームスタート';$('#go').disabled=false;$('#contB').hidden=!game.hasSave;$('#go').focus();window.SN.ready=true;if(!location.hash.includes('test'))requestAnimationFrame(loop);
 }catch(e){$('#err').textContent='読み込みに失敗しました。ページを再読み込みしてください。 '+e.message}})();

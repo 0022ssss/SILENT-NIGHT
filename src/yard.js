@@ -4,6 +4,7 @@ import * as THREE from 'three';
 export const BOUNDS={x0:-18,x1:21.5,z0:-16,z1:13.6};
 export const SLEIGH={x:1,z:9.6};
 export const CHIMNEY={x:0,z:-2.65};
+export const LADDER={x:-12.45,z:2.0,inX:-11.15,inZ:2.0};
 export const chimneyTop=FL=>FL+7.15;
 export function createYard({scene,solids,FL,rnd,canvasTex,decor}){
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -80,5 +81,10 @@ for(const z of[-.6,.6]){box(.11,.15,.11,glow,1.3,1.42,z,sd,false);box(.15,.035,.
 for(const z of[-.4,.4])tube([[1.15,.6,z],[1.6,.78,z*1.05],[2.1,.92,z],[2.42,.95,z*.95]],.028,woodM,s,30);
 solid(SLEIGH.x-1.6,SLEIGH.x+1.75,SLEIGH.z-.62,SLEIGH.z+.62);
 const sleighL=new THREE.PointLight(0xffb060,2.2,4,2);sleighL.position.set(SLEIGH.x+1.3,1.7,SLEIGH.z-.8);scene.add(sleighL);
+/* ---------- exterior ladder (west side, opposite stairs, up to 2F window) ---------- */
+{const lh=FL+.92,tilt=.11,lg=new THREE.Group();lg.position.set(-12.34,lh/2,LADDER.z);lg.rotation.z=-tilt;scene.add(lg);
+  const lm=std(0x7c5330,{roughness:.85});
+  for(const sz of[-.24,.24])box(.06,lh,.06,lm,0,0,sz,lg);
+  for(let i=0;i<13;i++){const ry=-lh/2+.25+i*(lh-.45)/12;box(.04,.04,.48,lm,0,ry,0,lg)}}
 return {sleighL};
 }

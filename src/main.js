@@ -486,7 +486,7 @@ const cv=$('#c');
 /* the in-game HUD is laid out for at least 1100x700 and shrunk as a whole on smaller windows, so its parts keep their places */
 const fitHud=()=>{const h=$('#hud'),s=Math.min(1,innerWidth/1100,innerHeight/700);h.style.transform=`scale(${s})`;h.style.width=innerWidth/s+'px';h.style.height=innerHeight/s+'px'};
 addEventListener('resize',fitHud);fitHud();
-const panel=id=>{$('#board').hidden=!!id||mode!=='over';$('#result').hidden=!!id||mode!=='over';for(const p of['how','set','net'])$('#'+p).hidden=p!==id;$('#menu').classList.toggle('sub',!!id)};
+const panel=id=>{$('#board').hidden=!!id||mode!=='over';$('#result').hidden=!!id||mode!=='over';for(const p of['how','set','net','rank'])$('#'+p).hidden=p!==id;$('#menu').classList.toggle('sub',!!id)};
 const cine=createCinema(renderer,{bell:(...a)=>bell(...a),thud:v=>bell(70,.3*v,.35)}),TEST=location.hash.includes('test');
 function showMenu(m){$('#hud').hidden=true;mode=m;panel(null);$('#menu').hidden=false;$('#menu').className=m;running=false;cv.style.cursor='';document.exitPointerLock?.();if(window.SN?.ready)$('#go').textContent=m==='pause'?'続ける':'ゲームスタート';$('#contB').hidden=!(m!=='pause'&&m!=='over'&&window.SN?.ready&&game.hasSave);
   $('#board').hidden=m!=='over';$('#restartB').hidden=m==='pause'&&!!game.net;$('#result').hidden=m!=='over';$('#restartB').textContent=m==='over'?(game.net?'ロビーへ戻る':'もう一度'):'最初からやり直す';$('#titleB').textContent=m==='over'?'ホームへ戻る':'タイトルへ戻る';if(m==='title'){cine.show('home');startMusic()}(m==='over'?$('#restartB'):$('#go')).focus()}
@@ -522,13 +522,14 @@ if(location.protocol.startsWith('http')){let timer=0,busy=false,saved='';
 const online=location.protocol.startsWith('http');
 const api=async(url,body)=>{const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);if(!r.ok)throw r.status;return r.json()};
 let run=null;
-function newRun(){const role=game.dadMode?'dad':'santa';run=online&&!game.net?api('/api/run',{role}).then(d=>d.run).catch(()=>null):null}
+function newRun(){const role=game.dadMode?'dad':'santa';run=online?api('/api/run',{role}).then(d=>d.run).catch(()=>null):null}
 async function account(){let me=null;try{me=JSON.parse(store.get('sn_player'))}catch{}if(me)return me;
   const d=await api('/api/player',{name:playerName||'ななし'});me={id:d.id,token:d.token};store.set('sn_player',JSON.stringify(me));return me}
 const localTop=role=>{try{const a=JSON.parse(store.get('sn_top_'+role));return Array.isArray(a)?a.filter(o=>o&&o.ms>0).slice(0,10):[]}catch{return[]}};
-function table(role,rows,source,ms){let mark=false;const me=clean(playerName)||'ななし';
-  $('#board').innerHTML=`<h3>${role==='dad'?'父親':'サンタ'}ランキング</h3><p>${source}</p><table><tr><th>順位</th><th>名前</th><th>タイム</th></tr>`+
+function tableHtml(role,rows,source,ms){let mark=false;const me=clean(playerName)||'ななし';
+  return `<h3>${role==='dad'?'父親':'サンタ'}ランキング</h3><p>${source}</p><table><tr><th>順位</th><th>名前</th><th>タイム</th></tr>`+
     (rows.length?rows.map((o,i)=>{const mine=!mark&&ms&&o.ms===ms&&o.name===me;if(mine)mark=true;return`<tr class="${mine?'me':''}"><td>${i+1}</td><td>${esc(clean(o.name))}</td><td>${mmss(o.ms/1000)}</td></tr>`}).join(''):'<tr><td colspan="3">まだ記録がありません</td></tr>')+'</table>'}
+function table(role,rows,source,ms){$('#board').innerHTML=tableHtml(role,rows,source,ms)}
 let asked=0;
 async function ranking(role,ms){const n=++asked,mine=localTop(role),ticket=run;run=null;
   if(ms){mine.push({name:clean(playerName)||'ななし',ms});mine.sort((a,b)=>a.ms-b.ms);mine.length=Math.min(10,mine.length);store.set('sn_top_'+role,JSON.stringify(mine))}
@@ -537,6 +538,12 @@ async function ranking(role,ms){const n=++asked,mine=localTop(role),ticket=run;r
     if(t){try{d=await api('/api/score',{...await account(),run:t,ms})}catch(e){if(e===404){store.set('sn_player','null');d=await api('/api/score',{...await account(),run:t,ms})}}}
     d||=await api('/api/scores?role='+role);if(n===asked)table(role,d.top,'みんなの記録（上位10人）',ms)}
   catch{if(n===asked)table(role,mine,'この端末の記録（サーバーの記録は読めませんでした）',ms)}}
+let rankAsk=0;
+async function showRank(role){const n=++rankAsk,mine=localTop(role);
+  $('#rkS').classList.toggle('on',role==='santa');$('#rkD').classList.toggle('on',role==='dad');
+  $('#rkBox').innerHTML=tableHtml(role,mine,'この端末の記録',0);if(!online)return;
+  try{const d=await api('/api/scores?role='+role);if(n===rankAsk)$('#rkBox').innerHTML=tableHtml(role,d.top,'みんなの記録（上位10人）',0)}
+  catch{if(n===rankAsk)$('#rkBox').innerHTML=tableHtml(role,mine,'この端末の記録（サーバーの記録は読めませんでした）',0)}}
 /* ---------- result ---------- */
 const hhmm=(c,n)=>{const m=Math.min(420,Math.floor(c/n*420));return`AM ${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`};
 function result(reason,asDad,st){
@@ -545,14 +552,14 @@ function result(reason,asDad,st){
   const win=asDad?reason!=='win':reason==='win',f=st.clock/st.night,
     rank=!win?'－':asDad?(reason==='caught'?(f<.35?'S':f<.6?'A':'B'):st.delivered<=1?'A':'B'):(st.spots===0&&st.hearts===3?'S':st.hearts===3&&st.spots<=2?'A':st.hearts>=2?'B':'C');
   /* a time counts only for finishing the job, without "continue" */
-  const role=asDad?'dad':'santa',t=st.time,ranked=(asDad?reason==='caught':reason==='win')&&!st.continued&&!st.net,old=best(role),record=ranked&&(!old||t<old);
+  const role=asDad?'dad':'santa',t=st.time,ranked=(asDad?reason==='caught':reason==='win')&&!st.continued,old=best(role),record=ranked&&(!old||t<old);
   if(record)store.set('sn_best_'+role,String(t));showBest();
-  const time=`<div class="time">${mmss(t)}${record?'<em>自己ベスト更新！</em>':''}</div><p class="note">${playerName?esc(playerName)+'　':''}${ranked?`自己ベスト ${mmss(best(role))}`:st.net?'対戦はランキングの対象外':st.continued?'「つづきから」を使ったので記録の対象外':'記録の対象外'}</p>`;
+  const time=`<div class="time">${mmss(t)}${record?'<em>自己ベスト更新！</em>':''}</div><p class="note">${playerName?esc(playerName)+'　':''}${ranked?`自己ベスト ${mmss(best(role))}`:st.continued?'「つづきから」を使ったので記録の対象外':'記録の対象外'}</p>`;
   $('#result').innerHTML=`${win?`<div class="rank">${rank}</div>`:''}<h2>${title}</h2><p>${quote}</p>${time}<table><tr><td>時刻</td><td>${hhmm(st.clock,st.night)}</td></tr><tr><td>配達</td><td>${st.delivered} / 4</td></tr>${asDad?'':`<tr><td>発見された回数</td><td>${st.spots}回</td></tr>`}<tr><td>${asDad?'サンタを倒した回数':'倒された回数'}</td><td>${3-st.hearts}回</td></tr></table>`;
   showMenu('over');cine.quiet();ranking(role,ranked?Math.round(t*1000):0)}
 function onOver(reason,has,asDad,st){const next=()=>result(reason,asDad,st);mode='cine';running=false;
   if(reason==='caught')next();else cine.play(reason==='dawn'?'dawn':'fly',{dad:asDad},next)}
-$('#howB').onclick=()=>panel('how');$('#setB').onclick=()=>panel('set');for(const b of document.querySelectorAll('.back'))b.onclick=()=>panel(null);
+$('#howB').onclick=()=>panel('how');$('#setB').onclick=()=>panel('set');$('#rankB').onclick=()=>{panel('rank');showRank('santa')};$('#rkS').onclick=()=>showRank('santa');$('#rkD').onclick=()=>showRank('dad');for(const b of document.querySelectorAll('.back'))b.onclick=()=>panel(null);
 $('#restartB').onclick=()=>game.net?lobby.back():play(true);$('#titleB').onclick=()=>{if(game.net)lobby.quit();game.setMode(false);game.reset();showMenu('title')};
 
 /* menu sounds and a short original music-box loop on the title screen */
@@ -576,7 +583,7 @@ function draw(){cine.lobby(two||role==='dad');const tag=(n,on,ok,name)=>`<span c
 function reset(){clearInterval(timer);inRoom=two=me=you=false;lag=other='';role='santa'}
 function leave(){const s=ws;ws=null;s?.close();reset()}
 function start(){me=you=false;stopMusic();sound();clearInterval(timer);$('#menu').classList.remove('lobby');$('#menu').hidden=true;document.activeElement?.blur();
-  game.startNet(role,d=>send({t:'game',d}));begin()}
+  game.startNet(role,d=>send({t:'game',d}));newRun();begin()}
 function stop(){game.stopNet();game.setMode(false);game.reset()}
 const open=first=>{leave();draw();msg('接続中…（サーバーが眠っていると約1分かかります）');$('#netCode').textContent='';
   const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');

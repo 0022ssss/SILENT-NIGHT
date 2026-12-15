@@ -63,6 +63,16 @@ export function createCharacter(scene,kind){
     g.setIndex(body.concat(head));g.addGroup(0,body.length,0);g.addGroup(body.length,head.length,1);
     const hm=m.material.clone();headMats.push(hm);m.material=[m.material,hm]}
 
+  root.userData.char=true;
+  const meshEntries=Object.entries(meshes);
+  const lambertOf=m=>{const c=m.map?new THREE.Color(dad?0x27405c:0xffffff):m.color.clone();
+    return new THREE.MeshLambertMaterial({color:c,vertexColors:!!m.vertexColors,side:m.side,colorWrite:m.colorWrite,depthWrite:m.depthWrite})};
+  const origMats=meshEntries.map(([,m])=>m.material);
+  const simpMats=origMats.map(m=>Array.isArray(m)?m.map(lambertOf):lambertOf(m));
+  const simpHeadMats=[];
+  meshEntries.forEach(([name],i)=>{if(HEAD.includes(name))simpHeadMats.push(simpMats[i]);else if(Array.isArray(simpMats[i]))simpHeadMats.push(simpMats[i][1])});
+  let simple=false;
+
   /* ----- rest pose: bring the arms down from the A-pose ----- */
   const down={},inv={};
   for(const [s,k] of[['l',1],['r',-1]]){
@@ -79,7 +89,8 @@ export function createCharacter(scene,kind){
 
   return {
     root,eye:D.eye,phase:()=>phase,hit(){flinch=1},
-    setFirst(v){if(v===first)return;first=v;for(const m of headMats){m.colorWrite=!v;m.depthWrite=!v}},
+    setFirst(v){if(v===first)return;first=v;for(const m of headMats){m.colorWrite=!v;m.depthWrite=!v}for(const m of simpHeadMats){m.colorWrite=!v;m.depthWrite=!v}},
+    setSimple(v){if(!!v===simple)return;simple=!!v;meshEntries.forEach(([,m],i)=>{m.material=simple?simpMats[i]:origMats[i]})},
     /* s = {x,y,z,heading,speed,running,crouch,airborne,vy,look} */
     update(dt,s){
       t+=dt;const k=1-Math.exp(-dt*12);
@@ -99,7 +110,7 @@ export function createCharacter(scene,kind){
         B['upperarm_'+side].quaternion.copy(q).multiply(down[side]);
         const bend=-(.18+run*1.25+cr*.6+Math.max(0,-sw)*.4*amt+air*.3);
         tmp.copy(X).applyQuaternion(inv[side]);B['lowerarm_'+side].quaternion.setFromAxisAngle(tmp,bend);
-        for(const f of['index','middle','ring','pinky'])for(const j of['01','02','03']){const b=B[`${f}_${j}_${side}`];if(b){tmp.copy(Z).applyQuaternion(inv[side]);b.quaternion.setFromAxisAngle(tmp,-k2*.22)}}
+        if(!simple)for(const f of['index','middle','ring','pinky'])for(const j of['01','02','03']){const b=B[`${f}_${j}_${side}`];if(b){tmp.copy(Z).applyQuaternion(inv[side]);b.quaternion.setFromAxisAngle(tmp,-k2*.22)}}
       }
       const L=(n,x,y,z,w)=>{if(w<.001)return;q2.setFromEuler(e.set(x,y,z,'YXZ'));B[n].quaternion.slerp(q2,w)};
       const arm=(side,x,z,bend,w)=>{if(w<.001)return;q.setFromEuler(e.set(x,0,z,'ZXY'));q.multiply(down[side]);B['upperarm_'+side].quaternion.slerp(q,w);tmp.copy(X).applyQuaternion(inv[side]);q2.setFromAxisAngle(tmp,bend);B['lowerarm_'+side].quaternion.slerp(q2,w)};
@@ -115,10 +126,10 @@ export function createCharacter(scene,kind){
         L('thigh_'+side,-2.1,0,k2*.1,tuck);L('calf_'+side,2.3,0,0,tuck);arm(side,-1.25,k2*.1,-1.7,tuck);
       }
       if(s.block>0){for(const [side,k2] of[['l',1],['r',-1]])arm(side,-.45,k2*1.15,-.35,s.block)}
-      const breathe=Math.sin(t*1.9)*.018*(1-amt);
+      const breathe=simple?0:Math.sin(t*1.9)*.018*(1-amt);
       const lean=(amt*(.05+.2*run)+cr*.42-air*.1)*(1-pr)*(1-sl);
       /* silly waddle */
-      const waddle=sn*.075*amt*g*(1-run*.5);
+      const waddle=simple?0:sn*.075*amt*g*(1-run*.5);
       rot('pelvis',lean*.35,sn*.09*amt,waddle);
       rot('spine_01',lean*.25+breathe,-sn*.06*amt,-waddle*.6);
       rot('spine_02',lean*.2+breathe,-sn*.08*amt,-waddle*.4);
@@ -128,16 +139,18 @@ export function createCharacter(scene,kind){
       /* gunfire reaction, roll curl, lifting the head while flat */
       B.spine_02.rotation.x-=flinch*.35;B.spine_01.rotation.x+=tuck*.6;B.spine_03.rotation.x+=tuck*.5+sl*.1;B.neck_01.rotation.x+=tuck*.5-pr*.55+sl*.3;B.head.rotation.x+=-pr*.55+sl*.3;
       if(s.block>0)B.head.rotation.y+=Math.sin(t*11)*.4*s.block;
-      /* belly jiggle */
-      bellyV+=(-belly*140-bellyV*9)*dt+(amt*Math.abs(cs)*.9+(s.airborne?Math.abs(s.vy)*.12:0))*dt*5*(Math.sin(phase*2)>0?1:-1);belly+=bellyV*dt;
-      B.spine_01.scale.set(1+belly*.14,1-belly*.1,1+belly*.22);
-      B.spine_02.scale.set(1/B.spine_01.scale.x,1/B.spine_01.scale.y,1/B.spine_01.scale.z);
-      /* hat spring */
-      const acc=(s.speed-lastSpeed)/Math.max(dt,.001);lastSpeed=s.speed;
-      hat.vx+=(-hat.x*70-hat.vx*5+acc*-.9+(s.airborne?s.vy*9:0)+Math.sin(phase*2)*amt*9)*dt;hat.x+=hat.vx*dt;
-      hat.vz+=(-hat.z*55-hat.vz*4+d*-22+sn*amt*5)*dt;hat.z+=hat.vz*dt;
-      const hx=THREE.MathUtils.clamp(hat.x,-.7,.7),hz=THREE.MathUtils.clamp(hat.z,-.7,.7);
-      rot('hat1',hx*.5,0,hz*.5);rot('hat2',hx*.8,0,hz*.8);
+      if(!simple){
+        /* belly jiggle */
+        bellyV+=(-belly*140-bellyV*9)*dt+(amt*Math.abs(cs)*.9+(s.airborne?Math.abs(s.vy)*.12:0))*dt*5*(Math.sin(phase*2)>0?1:-1);belly+=bellyV*dt;
+        B.spine_01.scale.set(1+belly*.14,1-belly*.1,1+belly*.22);
+        B.spine_02.scale.set(1/B.spine_01.scale.x,1/B.spine_01.scale.y,1/B.spine_01.scale.z);
+        /* hat spring */
+        const acc=(s.speed-lastSpeed)/Math.max(dt,.001);lastSpeed=s.speed;
+        hat.vx+=(-hat.x*70-hat.vx*5+acc*-.9+(s.airborne?s.vy*9:0)+Math.sin(phase*2)*amt*9)*dt;hat.x+=hat.vx*dt;
+        hat.vz+=(-hat.z*55-hat.vz*4+d*-22+sn*amt*5)*dt;hat.z+=hat.vz*dt;
+        const hx=THREE.MathUtils.clamp(hat.x,-.7,.7),hz=THREE.MathUtils.clamp(hat.z,-.7,.7);
+        rot('hat1',hx*.5,0,hz*.5);rot('hat2',hx*.8,0,hz*.8);
+      }
       /* place the body: tumble pivot, then keep the lowest foot on the floor */
       const dead=s.dead||0,roll=rolling?s.roll*s.roll*(3-2*s.roll):0;
       let tilt=pr*1.47-sl*1.0,pivot=.95,lift=0;

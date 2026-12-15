@@ -37,7 +37,8 @@ const clockEl=el('left:50%;top:8px;transform:translateX(-50%);font-size:24px;let
 const sub=el('left:50%;transform:translateX(-50%);width:max(380px,calc(100% - 480px));bottom:max(148px,22%);text-align:center;font-size:18px'),end=el('inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:#000a;font-size:40px');
 const nvgEl=el('inset:0;display:none;background:radial-gradient(ellipse at center,rgba(40,255,110,.08) 45%,rgba(0,22,8,.72) 100%),repeating-linear-gradient(0deg,rgba(0,0,0,.14) 0 2px,transparent 2px 4px);mix-blend-mode:screen');
 const nvgBadge=el('left:14px;bottom:178px;font-size:12px;letter-spacing:.08em;padding:2px 8px;border-radius:4px;background:#001a0bcc;border:1px solid #4eff8a77;color:#8dffb0;display:none');
-let nvg=false,subT=0,force=false,muted=1,dadMode=false,bot=null,lastSay='';const say=(t,d=2.6)=>{if(muted<1)return;if(t!==lastSay){lastSay=t;sub.textContent=t}subT=d};
+const coldEl=el('inset:0;background:radial-gradient(ellipse,transparent 46%,rgba(120,200,255,.55));opacity:0;transition:opacity .25s');
+let nvg=false,wasCold=false,subT=0,force=false,muted=1,dadMode=false,bot=null,lastSay='';const say=(t,d=2.6)=>{if(muted<1)return;if(t!==lastSay){lastSay=t;sub.textContent=t}subT=d};
 const pk={},botKeys={};let pyaw=0,ppitch=-.08,pview=0;const viewPos=V();
 
 /* ================= sound ================= */
@@ -172,7 +173,7 @@ function findPath(from,to){const s=nearest(from),g=nearest(to);if(s<0||g<0)retur
   const out=[];let a=from.clone(),i=0;while(i<path.length){let j=i;while(j+1<path.length&&j-i<30&&walkLine(a,path[j+1]))j++;out.push(path[j]);a=path[j];i=j+1}return out}
 
 /* ================= state ================= */
-const NIGHT=720,SAVE='sn_save';let save=null;try{save=JSON.parse(localStorage.getItem(SAVE))}catch{}
+const NIGHT=840,SAVE='sn_save';let save=null;try{save=JSON.parse(localStorage.getItem(SAVE))}catch{}
 let net=null,lastNow=0;
 const store=v=>{if(dadMode||net)return;save=v;try{v?localStorage.setItem(SAVE,JSON.stringify(v)):localStorage.removeItem(SAVE)}catch{}};
 const keys={},playerKeys=keys;let yaw=0,pitch=-.08,view=0,camD=2.3,shake=0,vigA=0,over=null,time=0;
@@ -288,7 +289,7 @@ function moveSanta(dt){
   S.used+=dt;if(S.used>.6)S.stam=Math.min(100,S.stam+14*dt*(S.prone||keys.KeyC||S.speed<.2?1.3:1));if(S.tired&&S.stam>=25)S.tired=false;
   if(S.vault){const q=S.vault;q.t=Math.min(1,q.t+dt/(q.dur||(q.fall?1.05:.75)));const t=q.t,k=t*t*(3-2*t);pos.x=q.from.x+(q.x-q.from.x)*k;pos.z=q.from.z+(q.z-q.from.z)*k;
     S.jy=q.fall?(t<.35?q.y+t/.35*.5:(q.y+.5)*(1-((t-.35)/.65)**2)):Math.sin(Math.PI*t)*(q.hop?Math.max(.3,q.hop-.3):.85);S.speed=0;S.stance='stand';
-    if(t>=1){S.vault=null;S.jy=0;S.vy=0;S.onFloor=true;S.heard=Math.max(S.heard,q.fall?11:q.hop?4:3);thud(q.fall?1:.35);if(q.fall){shake=.14;hurt(10)}}return}
+    if(t>=1){S.vault=null;S.jy=0;S.vy=0;S.onFloor=true;S.heard=Math.max(S.heard,q.fall?11:q.hop?4:3);thud(q.fall?1:.35);if(q.fall)shake=.14}return}
   if(S.reload){S.reload-=dt;if(S.reload<=0){const k=Math.min(2-S.ammo,S.reserve);S.ammo+=k;S.reserve-=k;S.reload=0;click(.6)}}
   S.stance=S.rollT!=null?'roll':S.slideT!=null?'slide':S.prone?'prone':keys.KeyC?'crouch':'stand';
   let v=null,dir=S.move;
@@ -379,7 +380,9 @@ function updateBusy(dt){const b=D.busy;b.t-=dt;
 const asSanta=fn=>{const m=muted;muted=Math.min(.95,1/(1+Math.hypot(pos.x-D.pos.x,pos.z-D.pos.z,(S.feet-D.pos.y)*2)*.4));try{return fn()}finally{muted=m}};
 const gauge=el('left:50%;top:70px;transform:translateX(-50%);width:260px;text-align:center;font-size:12px;display:none','<div>サンタ HP <span></span></div><div style="height:12px;border:1px solid #fff9;background:#0009"><i style="display:block;height:100%;background:#d8483c"></i></div>');
 let shown=false,pingT=0;
+const dadCold=()=>outside(D.pos.x,D.pos.z);
 function dadFire(){if(over||D.stun>0||D.fireCd>0)return;
+  if(dadCold()){D.fireCd=.4;click(.3);say('外は寒すぎる！ 外では攻撃できない。',1.8);return}
   const f=fwdOf(pyaw+Math.PI);
   if(!D.gun){D.fireCd=.9;D.punch=.25;noise(.12,500,.2,'bandpass',1);const dx=pos.x-D.pos.x,dz=pos.z-D.pos.z,l=Math.hypot(dx,dz);
     if(!S.hide&&l<1.45&&Math.abs(S.feet-D.pos.y)<1&&(dx*f.x+dz*f.z)/(l||1)>.45){thud(1);shown=true;hitmark.style.opacity=1;hurt(20)}return}
@@ -426,14 +429,18 @@ function dadCamera(dt){const cp=Math.cos(ppitch),dir=V(-Math.sin(pyaw)*cp,Math.s
 function dadStart(){mission.endIntro();D.pos.set(-4,FL,-3.5);D.heading=Math.PI/2;pyaw=D.heading-Math.PI;ppitch=-.1;camD=2;say('父親「下で物音がした……。サンタを3回倒せ！」',5)}
 function dadHud(dt){
   vig.style.opacity=0;peek.style.display='none';for(const d of[hpS.d,hpD.d,keyEl,slots,senseEl])d.style.visibility='hidden';
+  const cold=!over&&dadCold();coldEl.style.opacity=cold?1:0;
+  if(cold&&!wasCold)say('父親「さ、寒い……！ 外では手がかじかんで攻撃できない！」',2.6);
+  wasCold=cold;
   hpT.set(D.stam);hpT.d.querySelector('i').style.background=D.tired?'#d8803c':'#5fb0d8';
   gauge.style.display=shown&&!over?'block':'none';gauge.querySelector('i').style.width=clamp(S.hp,0,100)+'%';gauge.querySelector('span').textContent=Math.ceil(S.hp);
   {const hk='d'+S.hearts+':'+S.delivered;if(heartsEl.dataset.k!==hk){heartsEl.dataset.k=hk;heartsEl.innerHTML='<div style="font-size:12px;letter-spacing:0;text-align:right">サンタの残り　配達 '+S.delivered+'/4</div>'+[0,1,2].map(i=>`<span style="color:${i<S.hearts?'#e8463c':'#3a4152'}">♥</span>`).join('')}}
-  viewEl.textContent=(pview?'一人称':'三人称')+'　V：切り替え';ammoEl.textContent=D.gun?(D.reload?'込めています…':D.ammo||D.reserve?`弾 ${D.ammo} / ${D.reserve}`:'弾切れ'):'素手（銃は書斎）';
-  cross.style.display=over?'none':'';
+  const vt=(pview?'一人称':'三人称')+'　V：切り替え';if(viewEl.textContent!==vt)viewEl.textContent=vt;
+  const at=cold?'寒くて攻撃できない（室内へ）':D.gun?(D.reload?'込めています…':D.ammo||D.reserve?`弾 ${D.ammo} / ${D.reserve}`:'弾切れ'):'素手（銃は書斎）';if(ammoEl.textContent!==at)ammoEl.textContent=at;
+  cross.style.display=over||cold?'none':'';
   {const dd=dadDoor(),dp=over?'':power.off&&nearFuse(D.pos)?'E：ブレーカーを戻す':dadRack()&&guns.some(g=>!g.owner)?'E：ショットガンを取る':dadCloset()?'E：クローゼットを開ける':dd?(dd.isOpen?'E：ドアを閉める':'E：ドアを開ける'):'';if(promptEl.textContent!==dp)promptEl.textContent=dp}
   map.draw(dt,{x:D.pos.x,z:D.pos.z,y:D.pos.y,heading:D.heading,kids:mission.test.KIDS.map(k=>({x:k.x,z:k.z,name:k.name,done:k.done,read:true}))})}
-function setDad(v){dadMode=v;mission.quiet(v);gauge.style.display='none';muted=1;dadM.setFirst(false);
+function setDad(v){dadMode=v;wasCold=false;coldEl.style.opacity=0;mission.quiet(v);gauge.style.display='none';muted=1;dadM.setFirst(false);
   if(!v){for(const d of[hpS.d,hpD.d,keyEl,slots,senseEl])d.style.visibility=''}}
 /* ---------- hearts, safe respawn, checkpoint ---------- */
 const RESPAWN=[[0,7.5,0],[-14,0,0],[-5,-13,0],[18,0,0],[13,3.5,0],[-8,-8,0],[14,-9,0],[-10,0,1],[13,0,1],[10.5,-8,1],[-8,-9,1]].map(([x,z,l])=>V(x,l*FL,z));
@@ -447,7 +454,7 @@ function respawn(){const eye=V(D.pos.x,D.pos.y+1.66,D.pos.z);let best=null,bs=-1
   if(!dadMode)say('復活した。3秒間は気づかれない（撃つと解除）。',4)}
 const snapshot=()=>({spots:S.spots,clock:S.clock,delivered:S.delivered,key:S.key,keyAt:keyObj.position.toArray(),locked:S.locked,broken:S.broken,gun:S.gun?guns.indexOf(S.gun):-1,ammo:S.ammo,reserve:S.reserve,stock:S.stock,mission:mission.save(),bag:[...S.bag],loose:loose.map(o=>[o.type,...o.g.position.toArray()])});
 function loadSave(){if(!save)return false;setDad(false);const d=save;reset(true);if(d.loose){spawnItems(d.loose);S.bag=[...d.bag]}mission.load(d.mission);
-  S.clock=Math.min(d.clock+NIGHT/12,NIGHT-120);S.delivered=d.delivered;S.spots=d.spots||0;S.continued=true;S.key=d.key;keyObj.position.fromArray(d.keyAt);keyObj.visible=!d.key;keyLight.position.set(d.keyAt[0],d.keyAt[1]+.15,d.keyAt[2]);
+  S.clock=Math.min(d.clock+NIGHT/14,NIGHT-120);S.delivered=d.delivered;S.spots=d.spots||0;S.continued=true;S.key=d.key;keyObj.position.fromArray(d.keyAt);keyObj.visible=!d.key;keyLight.position.set(d.keyAt[0],d.keyAt[1]+.15,d.keyAt[2]);
   S.locked=d.locked;S.broken=d.broken;S.stock=d.stock;if(d.gun>=0){S.gun=guns[d.gun];S.gun.owner='santa';S.gun.onRack=false;S.ammo=d.ammo;S.reserve=d.reserve}
   pos.set(.2,1.62,7.6);yaw=Math.PI;pitch=-.12;S.heading=0;S.inv=3;S.wake=0;Object.assign(D,{wait:6});say('最後の配達時点から再開。時計が30分進んだ。',4);return true}
 /* ---------- game over: tied up in Christmas lights ---------- */
@@ -535,14 +542,14 @@ function updateDad(dt){
       else if(i>=0){if(guns[i].onRack&&S.locked){D.bash=0;click(.9);say('父親はラックに鍵をかけ直した。',1.8)}D.gun=guns[i];D.gun.owner='dad';guns[i].onRack=false;if(D.stock===undefined){D.ammo=2;D.reserve=10}else{D.ammo=Math.min(2,D.stock);D.reserve=D.stock-D.ammo}D.state='hunt';D.fireCd=1;say(LINES.armed);click(.5);goto(D.last)}
       else{const g=guns.find(g=>!g.owner);if(g){const p=g.g.position;goto(p.y<FL/2&&p.distanceTo(V(-9.9,1.5,-.82))<.8?RACKPT:V(p.x,p.y>FL/2?FL:0,p.z))}else D.state='hunt'}}}
   else if(D.state==='hunt'){
-    const canShoot=D.gun&&(D.ammo>0||D.reserve>0)&&D.sees&&dist<9;
+    const canShoot=!dadCold()&&D.gun&&(D.ammo>0||D.reserve>0)&&D.sees&&dist<9;
     if(canShoot&&dist<6){D.path=[];turn(Math.atan2(sp.x-D.pos.x,sp.z-D.pos.z),dt,6)}
     else{D.repath-=dt;if(D.repath<=0){D.repath=.6;goto(D.last)}follow(dt,3.1)}
     if(!D.sees){D.lost+=dt;D.aim=0;
       if(!D.path.length&&D.pos.distanceTo(D.last)<1){D.search-=dt;D.look+=dt;turn(D.heading+Math.sin(D.look*2.5)*1.8,dt,2);if(D.search<=0){D.search=1.6;if(maybeOpen(.7))return;const a=Math.random()*6.28;D.last.set(clamp(D.last.x+Math.cos(a)*4,-17,20),D.last.y,clamp(D.last.z+Math.sin(a)*4,-15,13));say(LINES.lost,1.6)}}
       if(D.lost>22){D.state='patrol';D.sus=0;D.wait=1;say(LINES.calm)}}}
   /* shooting */
-  if(!over&&D.gun&&D.state==='hunt'&&(D.ammo>0||D.reserve>0||D.reload)){
+  if(!over&&!dadCold()&&D.gun&&D.state==='hunt'&&(D.ammo>0||D.reserve>0||D.reload)){
     if(D.reload){D.reload-=dt;if(D.reload<=0){const k=Math.min(2-D.ammo,D.reserve);D.ammo+=k;D.reserve-=k;D.reload=0;click(.3)}}
     else if(D.sees&&dist<9){D.aim+=dt;if(D.aim>.75&&D.fireCd<=0){D.fireCd=1.5;D.aim=.35;D.ammo--;if(!D.ammo&&D.reserve>0)D.reload=2.2;
         const muz=D.gun.g.localToWorld(V(0,.035,.72));const h={prone:.2,crouch:.55,stand:1.05}[S.stance]??.4;
@@ -551,7 +558,7 @@ function updateDad(dt){
         const dmg=shoot(muz,dir,spread,5,{p:sp,st:S.stance==='slide'?'roll':S.stance,h:S.heading});D.kick=1;
         if(dmg)hurt(dmg);map.ping(D.pos.x,D.pos.z,D.pos.y)}}
     else D.aim=Math.max(0,D.aim-dt)}
-  else if(!over&&(!D.gun||!(D.ammo||D.reserve||D.reload))&&D.sees&&dist<1.15&&same&&D.punch<=0){D.punch=1.1;thud(.8);hurt(9)}
+  else if(!over&&!dadCold()&&(!D.gun||!(D.ammo||D.reserve||D.reload))&&D.sees&&dist<1.15&&same&&D.punch<=0){D.punch=1.1;thud(.8);hurt(9)}
   if(D.speed){D.step+=dt*D.speed;if(D.step>.75){D.step=0;thud(clamp(.55/(1+dist*dist*.06),0,.5)*(same?1:.45))}}
 }
 function finish(r){netEnd(r);over=r;if(r==='win')store(null);mission.cancelWrap();S.prone=false;S.rollT=S.slideT=null;say('',0);document.exitPointerLock?.();onOver?.(r,!!save,dadMode,stats())}
@@ -680,9 +687,9 @@ function update(t,dt){
   const nb=nvgOn?'暗視ゴーグル ON（N：解除）':'N：暗視ゴーグル';if(nvgBadge.textContent!==nb)nvgBadge.textContent=nb;
   /* HUD */
   hideHud(!!S.finale);
-  {const m=Math.min(360,Math.floor(S.clock/NIGHT*360)),elS=Math.floor(elapsed()),ck=m+':'+elS;
+  {const m=Math.min(420,Math.floor(S.clock/NIGHT*420)),elS=Math.floor(elapsed()),ck=m+':'+elS;
     if(clockEl.dataset.k!==ck){clockEl.dataset.k=ck;if(!clockEl._t){clockEl.textContent='';clockEl._t=document.createElement('div');clockEl._s=document.createElement('div');clockEl._s.style.cssText='font-size:14px;letter-spacing:.1em;color:#c9d2e8';clockEl.append(clockEl._t,clockEl._s)}
-      clockEl._t.textContent=`AM ${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;clockEl._s.textContent=`タイム ${Math.floor(elS/60)}:${String(elS%60).padStart(2,'0')}`;clockEl.style.color=m>=300?'#ff8a70':'#eee9dd'}}
+      clockEl._t.textContent=`AM ${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;clockEl._s.textContent=`タイム ${Math.floor(elS/60)}:${String(elS%60).padStart(2,'0')}`;clockEl.style.color=m>=360?'#ff8a70':'#eee9dd'}}
   if(!dadMode){const hk='s'+S.hearts;if(heartsEl.dataset.k!==hk){heartsEl.dataset.k=hk;heartsEl.innerHTML=[0,1,2].map(i=>`<span style="color:${i<S.hearts?'#e8463c':'#3a4152'}">♥</span>`).join('')}}
   lockHint.style.display=isRunning()&&!over&&!inIntro&&!isLocked()?'block':'none';
   senseEl.style.display=net?'none':'';
@@ -700,10 +707,10 @@ function update(t,dt){
   const snt=D.hp<=0?'':alert?(D.sees?'！ 見られている':'！ 追われている'):D.sus>.02||D.state==='look'?'？ 怪しんでいる':'気づかれていない';if(senseEl.children[0].textContent!==snt)senseEl.children[0].textContent=snt;
   const i=senseEl.querySelector('i');i.style.width=(alert?1:D.sus)*100+'%';i.style.background=alert?'#e0443a':'#e0b43a';
   vigA*=Math.exp(-dt*2.5);vig.style.opacity=Math.max(vigA,S.hp<35&&!over?.3:0);
-  if(dadMode){if(!S.finale)dadHud(run||force?dt:0);else gauge.style.display='none';viewPos.set(D.pos.x,D.pos.y,D.pos.z)}else viewPos.set(pos.x,S.feet,pos.z);
+  if(dadMode){if(!S.finale)dadHud(run||force?dt:0);else{gauge.style.display='none';coldEl.style.opacity=0}viewPos.set(D.pos.x,D.pos.y,D.pos.z)}else{coldEl.style.opacity=0;viewPos.set(pos.x,S.feet,pos.z)}
   subT-=dt;if(subT<=0&&lastSay){lastSay='';sub.textContent=''}
 }
-const HUD=()=>[hpS.d,hpD.d,hpT.d,slots,keyEl,viewEl,ammoEl,promptEl,cross,senseEl,clockEl,heartsEl,map.el,nvgEl,nvgBadge];let hidden=false;
+const HUD=()=>[hpS.d,hpD.d,hpT.d,slots,keyEl,viewEl,ammoEl,promptEl,cross,senseEl,clockEl,heartsEl,map.el,nvgEl,nvgBadge,coldEl];let hidden=false;
 function hideHud(v){if(v===hidden)return;hidden=v;for(const d of HUD())d.style.visibility=v?'hidden':''}
 function init(tops){keySpots=keySpots.concat([['table',5.2,-7.6],['console',5.35,2.95],['side',-1.65,1.55],['uc',2,-2.75],['d1',-2.4,3.6],['d2',-1,4.4],['d3',-3,-9.9]].filter(q=>tops[q[0]]!=null).map(([k,x,z])=>[x,tops[k]+.03,z]));WALLS=solids.filter(([a,b,c,d])=>Math.min(b-a,d-c)<=.16);collectOccluders();closets=placeClosets({scene,solids,FL,WALLS,HOLES,occ,blocked,floorAt});collectOccluders();nav=buildNav();doors=createDoors({scene,solids,FL,HOLES,occ,noise,thud,clearHoles:b=>{const e=b.clone().expandByScalar(.05);for(let i=holes.length-1;i>=0;i--)if(e.containsPoint(holes[i].position)){scene.remove(holes[i]);holes[i].geometry.dispose();holes.splice(i,1)}}});buildOccGrid(new Set(doors.list.map(d=>d.q)));mission.init(tops);bot=createBot({power,flipBreaker,BOX,S,D,pos,FL,keys:botKeys,mission,sPos,findPath,blocked,wallBetween,canSee,useItem,takeItem,nearLoose,enterCloset,leaveHide,tryLeave,nearSleigh:()=>nearSleigh(),closets:()=>closets,doors:()=>doors,nav:()=>nav,nx:nx_,nz:nz_,over:()=>over,yaw:v=>yaw=v,jump(){if(S.onFloor&&!S.prone){S.vy=3.7;S.onFloor=false}}});reset()}
 const map=createMap({FL,getWalls:()=>WALLS});

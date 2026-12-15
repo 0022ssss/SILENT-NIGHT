@@ -93,19 +93,20 @@ function updateFix(dt){if(power.react>0){power.react-=dt;return false}
   if(Math.hypot(D.pos.x-BOX.x,D.pos.z-BOX.z)>.6||D.pos.y>.5){const g=D.goal;if(!D.path.length||!g||g.distanceTo(BOX)>.1)goto(BOX);follow(dt,2.6);return true}
   D.path=[];D.speed=0;turn(-Math.PI/2,dt,8);if(!power.fix)say(pick(L.power),2);power.fix+=dt;if(power.fix>2.5){setPower(false);D.wait=1;say(pick(L.powerOn),2.5)}return true}
 function updatePower(dt){if(!power.off)power.cd-=dt;
-  torch.intensity=power.off&&D.hp>0?55:0;if(!power.off)return;
+  const on=power.off&&D.hp>0;torch.visible=on;torch.intensity=on?55:0;if(!power.off)return;
   const d=dadMode?camera.getWorldDirection(V()):fwdOf(D.heading).setY(-.12).normalize(),f=fwdOf(D.heading);
   torch.position.set(D.pos.x+f.x*.3,D.pos.y+1.35,D.pos.z+f.z*.3);torch.target.position.copy(torch.position).addScaledVector(d,4);torch.target.updateMatrixWorld()}
 /* ================= effects ================= */
+let perfMode=false;
 const fx=[];const flashL=new THREE.PointLight(0xffb060,0,9,2);scene.add(flashL);
 const dotTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,2,32,32,31);r.addColorStop(0,'#fff');r.addColorStop(1,'#fff0');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
-function puff(p,color,size,life,vel,add=false,grow=1.6){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color,transparent:true,depthWrite:false,blending:add?THREE.AdditiveBlending:THREE.NormalBlending}));s.position.copy(p);s.scale.setScalar(size);scene.add(s);fx.push({o:s,life,t:0,vel,grow,size})}
-function muzzle(p,dir){flashL.position.copy(p);flashL.intensity=14;
-  puff(p.clone().addScaledVector(dir,.08),0xffd080,.5,.07,V(),true);puff(p.clone().addScaledVector(dir,.2),0xff7020,.3,.09,dir.clone().multiplyScalar(2),true);
+function puff(p,color,size,life,vel,add=false,grow=1.6){if(perfMode&&!add)return;const s=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color,transparent:true,depthWrite:false,blending:add?THREE.AdditiveBlending:THREE.NormalBlending}));s.position.copy(p);s.scale.setScalar(size);scene.add(s);fx.push({o:s,life,t:0,vel,grow,size})}
+function muzzle(p,dir){if(!perfMode){flashL.position.copy(p);flashL.intensity=14}
+  puff(p.clone().addScaledVector(dir,.08),0xffd080,.5,.07,V(),true);if(perfMode)return;puff(p.clone().addScaledVector(dir,.2),0xff7020,.3,.09,dir.clone().multiplyScalar(2),true);
   for(let i=0;i<5;i++)puff(p.clone(),0x777777,.1,.9+Math.random()*.6,dir.clone().multiplyScalar(.5+Math.random()).add(V((Math.random()-.5)*.4,.25+Math.random()*.3,(Math.random()-.5)*.4)),false,4)}
 function tracer(a,b){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b]),new THREE.LineBasicMaterial({color:0xffd59a,transparent:true,opacity:.8}));scene.add(l);fx.push({o:l,life:.07,t:0})}
 const holes=[];const holeM=new THREE.MeshBasicMaterial({color:0x07060a,transparent:true,opacity:.85,polygonOffset:true,polygonOffsetFactor:-4});
-function bulletHole(p,n){const m=new THREE.Mesh(new THREE.CircleGeometry(.012+Math.random()*.008,7),holeM);m.position.copy(p).addScaledVector(n,.006);m.lookAt(p.clone().add(n));scene.add(m);holes.push(m);if(holes.length>60){const o=holes.shift();scene.remove(o);o.geometry.dispose()}}
+function bulletHole(p,n){if(perfMode)return;const m=new THREE.Mesh(new THREE.CircleGeometry(.012+Math.random()*.008,7),holeM);m.position.copy(p).addScaledVector(n,.006);m.lookAt(p.clone().add(n));scene.add(m);holes.push(m);if(holes.length>60){const o=holes.shift();scene.remove(o);o.geometry.dispose()}}
 function updateFx(dt){flashL.intensity*=Math.exp(-dt*28);for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;const k=f.t/f.life;if(k>=1){scene.remove(f.o);f.o.material.dispose();if(f.o.isLine)f.o.geometry.dispose();fx.splice(i,1);continue}
   f.o.material.opacity=(1-k)*.85;if(f.vel){f.o.position.addScaledVector(f.vel,dt);f.vel.multiplyScalar(Math.exp(-dt*2.5));f.o.scale.setScalar(f.size*(1+k*(f.grow-1)))}}}
 
@@ -776,7 +777,7 @@ const mission=createMission({checkpoint:()=>store(snapshot()),scene,FL,S,pos,san
   afterIntro(){yaw=0;S.heading=Math.PI;pitch=-.15;camD=1.6;S.wake=10;say('手紙を読んで、散らばったプレゼントを子供たちに届けよう。',5)}});
 occSkip.add(mission.root);hideHud(true);
 reset();
-return{requestLock,setTorchShadow(v){torch.castShadow=!!v;torch.shadow.autoUpdate=power.off&&!!v;if(v)torch.shadow.needsUpdate=true},setLowLights(v){rackLight.visible=!v;keyLight.visible=!v},get nvg(){return nvg&&power.off&&!dadMode},startNet,stopNet,netReceive,get net(){return net},santa,dad:dadM,loadSave,viewPos,get sens(){return sens},set sens(v){sens=v;try{localStorage.setItem('sn_sens',v)}catch{}},get dadMode(){return dadMode},get blackout(){return power.off},setMode(v){setDad(v)},get hasSave(){return!!save},get dimFire(){return mission.dimFire},update,init,reset,get feet(){return S.feet},
+return{requestLock,setTorchShadow(v){torch.castShadow=!!v;torch.shadow.autoUpdate=power.off&&!!v;if(v)torch.shadow.needsUpdate=true},setLowLights(v){rackLight.visible=!v;keyLight.visible=!v},setPerf(v){perfMode=!!v;flashL.visible=!perfMode;if(perfMode)flashL.intensity=0;santa.setSimple(perfMode);dadM.setSimple(perfMode);deerM.setSimple(perfMode)},get nvg(){return nvg&&power.off&&!dadMode},startNet,stopNet,netReceive,get net(){return net},santa,dad:dadM,loadSave,viewPos,get sens(){return sens},set sens(v){sens=v;try{localStorage.setItem('sn_sens',v)}catch{}},get dadMode(){return dadMode},get blackout(){return power.off},setMode(v){setDad(v)},get hasSave(){return!!save},get dimFire(){return mission.dimFire},update,init,reset,get feet(){return S.feet},
   /* hooks for automated tests */
   test:{power,flipBreaker,setPower,torch,maybeOpen,peekInto,get view(){return dadMode?[pyaw,ppitch]:[yaw,pitch]},dadFire,dadUse,dadUseItem,spawnAmmo,get ammoBoxes(){return ammoBoxes},get dtraps(){return dtraps},pk,botKeys,get bot(){return bot},setLook(y,p){pyaw=y;ppitch=p},get shown(){return shown},get doors(){return doors},useDoor,useItem,findHop,enterCloset,leaveHide,spawnItems,bedAt,blocked,get closets(){return closets},get loose(){return loose},get traps(){return traps},solids,hurt,gameOver,snapshot,mission,alarm,toggleLock,R,door,keyObj,reset(){reset();mission.endIntro();S.wake=0;pos.set(1.6,1.62,-1.3);yaw=2.4;pitch=-.08;S.heading=yaw+Math.PI;camD=2.3;say('',0)},S,D,keys,guns,fire,interact,reload,startRoll,canSee,findPath,get nav(){return nav},get over(){return over},get occ(){return occ.length},
     look(y,p){yaw=y;pitch=p},setView(v){view=v},press(code){force=true;dispatchEvent(new KeyboardEvent('keydown',{code}));keys[code]=false;force=false},

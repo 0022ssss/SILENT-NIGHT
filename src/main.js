@@ -413,22 +413,29 @@ const jobs=[
 const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));
 const bloom=new UnrealBloomPass(new THREE.Vector2(256,256),.5,.45,.9);composer.addPass(bloom);composer.addPass(new OutputPass());
 const Q=[
-  {px:.5,moon:0,pt:0,bloom:false,snow:300,lights:3,torch:false,low:true,aniso:1},
-  {px:.65,moon:0,pt:0,bloom:false,snow:900,lights:5,torch:false,low:true,aniso:2},
-  {px:.85,moon:1024,pt:0,bloom:true,snow:2200,lights:7,torch:true,low:false,aniso:4},
-  {px:1,moon:2048,pt:512,bloom:true,snow:4000,lights:9,torch:true,low:false,aniso:8},
-  {px:1.5,moon:4096,pt:1024,bloom:true,snow:6000,lights:9,torch:true,low:false,aniso:8}
+  {px:.45,moon:0,pt:0,bloom:false,snow:0,lights:2,torch:false,low:true,aniso:1,flat:true},
+  {px:.65,moon:0,pt:0,bloom:false,snow:900,lights:5,torch:false,low:true,aniso:2,flat:false},
+  {px:.85,moon:1024,pt:0,bloom:true,snow:2200,lights:7,torch:true,low:false,aniso:4,flat:false},
+  {px:1,moon:2048,pt:512,bloom:true,snow:4000,lights:9,torch:true,low:false,aniso:8,flat:false},
+  {px:1.5,moon:4096,pt:1024,bloom:true,snow:6000,lights:9,torch:true,low:false,aniso:8,flat:false}
 ];
-let q=1;try{const v=+localStorage.getItem('sn_q');if(localStorage.getItem('sn_q')!==null&&Q[v])q=v}catch{}
+let q=1,flatOn=false;try{const v=+localStorage.getItem('sn_q');if(localStorage.getItem('sn_q')!==null&&Q[v])q=v}catch{}
 let bright=1.45;
+function setFlat(on){if(on===flatOn)return;flatOn=on;const seen=new Set();
+  scene.traverse(o=>{if(!o.material)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||seen.has(m))continue;seen.add(m);
+    let ch=false;for(const k of['normalMap','roughnessMap','bumpMap']){if(!(k in m))continue;
+      if(on&&m[k]){m.userData['_o_'+k]=m[k];m[k]=null;ch=true}
+      else if(!on&&m.userData['_o_'+k]){m[k]=m.userData['_o_'+k];delete m.userData['_o_'+k];ch=true}}
+    if('sheen' in m){if(on&&m.sheen){m.userData._os=m.sheen;m.sheen=0;ch=true}else if(!on&&m.userData._os!==undefined){m.sheen=m.userData._os;delete m.userData._os;ch=true}}
+    if(ch)m.needsUpdate=true}})}
 function setShadow(l,size){l.castShadow=!!size;if(size&&l.shadow.mapSize.x!==size){l.shadow.mapSize.set(size,size);l.shadow.map?.dispose();l.shadow.map=null}}
 function apply(){const c=Q[q],pr=Math.min(devicePixelRatio,c.px);renderer.setPixelRatio(pr);renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(pr);composer.setSize(innerWidth,innerHeight);
-  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();setShadow(moonL,c.moon);setShadow(fireL,c.pt);game.setTorchShadow?.(c.torch);
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();setShadow(moonL,c.moon);setShadow(fireL,c.pt);game.setTorchShadow?.(c.torch);game.setLowLights?.(c.flat);
   const anyShadow=!!(c.moon||c.pt||c.torch);renderer.shadowMap.enabled=anyShadow;renderer.shadowMap.autoUpdate=anyShadow;if(!anyShadow)renderer.shadowMap.needsUpdate=false;
   for(let i=0;i<pool.length;i++){pool[i].l.visible=i<c.lights;if(i>=c.lights){pool[i].k=-1;pool[i].base=0;pool[i].l.intensity=0}}
   for(const t of texList){if(t.anisotropy!==c.aniso){t.anisotropy=c.aniso;t.needsUpdate=true}}
-  lq=-1;if(!c.low)f0.visible=f1.visible=true;
-  bloom.enabled=c.bloom;snowG.setDrawRange(0,c.snow);renderer.toneMappingExposure=bright;
+  setFlat(c.flat);lq=-1;if(!c.low)f0.visible=f1.visible=true;
+  bloom.enabled=c.bloom;snow.visible=c.snow>0;snowG.setDrawRange(0,c.snow);renderer.toneMappingExposure=bright;
   document.querySelectorAll('[data-q]').forEach(b=>b.classList.toggle('on',+b.dataset.q===q));try{localStorage.setItem('sn_q',q)}catch{}}
 addEventListener('resize',apply);
 
@@ -575,20 +582,28 @@ function frame(t,dt){
   const inHouse=vx>-12.1&&vx<16.5&&vz>-10.7&&vz<5.1?1:0;indoorAmt+=(inHouse-indoorAmt)*Math.min(1,dt*6);
   const nearStairs=vx>7.4&&vx<10.2&&vz>-3.5&&vz<3.4;
   if(Q[q].low&&inHouse&&!nearStairs){f0.visible=!upstairs;f1.visible=upstairs}else{f0.visible=f1.visible=true}
-  const noMoonShadow=!Q[q].moon,dark=game.blackout;
-  if(dark){
-    hemiL.intensity=THREE.MathUtils.lerp(.38,.14,indoorAmt);
-    moonL.intensity=noMoonShadow?THREE.MathUtils.lerp(1.6,.06,indoorAmt):1.6;
-    for(const s of pool)s.l.intensity*=.03;fireL.intensity*=.4;fill.intensity*=.12;
+  streetL.visible=!(Q[q].flat&&inHouse);
+  const noMoonShadow=!Q[q].moon,dark=game.blackout,nvg=!!game.nvg;
+  if(nvg){
+    hemiL.color.setHex(0x88ffaa);hemiL.groundColor.setHex(0x285535);hemiL.intensity=1.95;
+    moonL.color.setHex(0x88ffaa);moonL.intensity=1.2;
+    for(const s of pool)s.l.intensity*=.08;fireL.intensity*=.5;fill.color.setHex(0x88ffaa);fill.intensity=.95;
   }else{
-    hemiL.intensity=noMoonShadow?THREE.MathUtils.lerp(1.45,.62,indoorAmt):1.7;
-    moonL.intensity=noMoonShadow?THREE.MathUtils.lerp(3.6,.15,indoorAmt):3.6;
-    if(noMoonShadow)fill.intensity*=THREE.MathUtils.lerp(1,.55,indoorAmt);
+    hemiL.color.setHex(0x5876b0);hemiL.groundColor.setHex(0x33231a);moonL.color.setHex(0x8aa8ff);fill.color.setHex(0xffd9b0);
+    if(dark){
+      hemiL.intensity=THREE.MathUtils.lerp(.38,.14,indoorAmt);
+      moonL.intensity=noMoonShadow?THREE.MathUtils.lerp(1.6,.06,indoorAmt):1.6;
+      for(const s of pool)s.l.intensity*=.03;fireL.intensity*=.4;fill.intensity*=.12;
+    }else{
+      hemiL.intensity=noMoonShadow?THREE.MathUtils.lerp(1.45,.62,indoorAmt):1.7;
+      moonL.intensity=noMoonShadow?THREE.MathUtils.lerp(3.6,.15,indoorAmt):3.6;
+      if(noMoonShadow)fill.intensity*=THREE.MathUtils.lerp(1,.55,indoorAmt);
+    }
   }
   const dim=game.dimFire;if(dim)fireL.intensity*=.22;flames.forEach(m=>{m.uniforms.t.value=t;const f=m.userData.mesh;f.scale.setScalar(dim?.45:1);f.position.y=dim?.28:.5});bulbMats.forEach((m,i)=>m.emissiveIntensity=dark?.05:2.6+1.4*Math.sin(t*1.7+i*1.9));
-  const a=snowG.attributes.position,sn=Math.min(a.count,Q[q].snow);
-  for(let i=0;i<sn;i++){let y=a.getY(i)-dt*(.35+(i%7)*.04);if(y<0)y+=8;a.setY(i,y);a.setX(i,a.getX(i)+Math.sin(t+i)*dt*.08)}
-  if(a.clearUpdateRanges){a.clearUpdateRanges();a.addUpdateRange(0,sn*3)}a.needsUpdate=true;
+  const sn=Q[q].snow;if(sn>0){const a=snowG.attributes.position,n=Math.min(a.count,sn);
+    for(let i=0;i<n;i++){let y=a.getY(i)-dt*(.35+(i%7)*.04);if(y<0)y+=8;a.setY(i,y);a.setX(i,a.getX(i)+Math.sin(t+i)*dt*.08)}
+    if(a.clearUpdateRanges){a.clearUpdateRanges();a.addUpdateRange(0,n*3)}a.needsUpdate=true}
   if(running&&Math.random()<dt*9)crackle(.5/(1+Math.hypot(vx,vz+2.3,feet*2)**2*.2));
   Q[q].bloom?composer.render():renderer.render(scene,camera);
 }

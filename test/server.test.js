@@ -127,10 +127,14 @@ test('match: starts when both are ready, and each role sends only its own messag
   say(b, { t: 'game', d: { k: 'end', r: 'caught' } });
   say(b, { t: 'game', d: { k: 'ev', e: 'shot', n: 99 } });
   say(b, { t: 'game', d: { k: 'ev', e: 'hurt', n: 20 } });
+  say(b, { t: 'game', d: { k: 'ev', e: 'dtrap', id: 1, type: 'caltrop', p: [0, 0, 0] } });
+  say(b, { t: 'game', d: { k: 'ev', e: 'dgone', id: 1, type: 'caltrop', p: [0, 0, 0] } });
   say(a, { t: 'game', d: { k: 'ev', e: 'hurt', n: 20 } });
+  say(a, { t: 'game', d: { k: 'ev', e: 'dtrap', id: 2, type: 'snare', p: [0, 0, 0] } });
+  say(a, { t: 'game', d: { k: 'ev', e: 'dgone', id: 1, type: 'caltrop', p: [0, 0, 0] } });
   await wait();
-  assert.deepEqual(a.inbox.map(m => m.d.e), ['hurt']);
-  assert.equal(b.inbox.length, 0);
+  assert.deepEqual(a.inbox.map(m => m.d.e), ['hurt', 'dtrap']);
+  assert.deepEqual(b.inbox.map(m => m.d.e), ['dgone']);
   s.stop();
 });
 

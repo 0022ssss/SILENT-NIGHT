@@ -20,8 +20,8 @@ function lobbyData(d) {
 
 // In-match messages: each role may send only what it is in charge of.
 const EVENTS = {
-  santa: ['door', 'power', 'shot', 'stun', 'alarm', 'trap'],
-  dad: ['door', 'power', 'hurt', 'closet', 'gone'],
+  santa: ['door', 'power', 'shot', 'stun', 'alarm', 'trap', 'dgone'],
+  dad: ['door', 'power', 'hurt', 'closet', 'gone', 'dtrap'],
 };
 function gameData(d, role) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) return null;

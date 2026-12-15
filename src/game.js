@@ -7,7 +7,7 @@ import {L,pick} from './lines.js';
 import {placeClosets} from './hide.js';
 import {createDoors} from './doors.js';
 import {createBot} from './bot.js';
-import {ITEMS,itemModel} from './items.js';
+import {ITEMS,itemModel,DAD_ITEMS,dadItemModel,ammoModel} from './items.js';
 
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),clamp=THREE.MathUtils.clamp;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -112,7 +112,7 @@ function updateFx(dt){flashL.intensity*=Math.exp(-dt*28);for(let i=fx.length-1;i
 /* ================= line of sight and bullets against the world ================= */
 let occ=[],occGrid=null,dynOcc=[],occStamp=null,occTick=0,nav=null,WALLS=[];const occSkip=new Set(),OG=2,OX0=-19,OZ0=-17,ONX=21,ONZ=16;
 const rc=new THREE.Raycaster(),tv=V();
-function collectOccluders(){const skip=new Set([...occSkip,wraps,itemRoot,fuse,santa.root,dadM.root,deerM.root,door,keyObj,rack,...guns.map(g=>g.g)]);scene.updateMatrixWorld(true);occ=[];occGrid=null;
+function collectOccluders(){const skip=new Set([...occSkip,wraps,itemRoot,ammoRoot,dtrapRoot,fuse,santa.root,dadM.root,deerM.root,door,keyObj,rack,...guns.map(g=>g.g)]);scene.updateMatrixWorld(true);occ=[];occGrid=null;
   const walk=o=>{if(skip.has(o))return;if(o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh){const m=Array.isArray(o.material)?o.material[0]:o.material;
     if(!m.transparent&&!m.isShaderMaterial&&o.visible){const b=new THREE.Box3().setFromObject(o),s=b.getSize(V());
       if(s.x<40&&s.z<40&&b.max.x>-18.5&&b.min.x<22&&b.max.z>-16.5&&b.min.z<14&&b.min.y<6.6&&Math.max(s.x,s.y,s.z)>.12){
@@ -180,10 +180,10 @@ const keys={},playerKeys=keys;let yaw=0,pitch=-.08,view=0,camD=2.3,shake=0,vigA=
 const S={},D={},R={x:SLEIGH.x+2.55,z:SLEIGH.z,heading:Math.PI/2,speed:0,t:0,talk:0};
 const PATROL=[[0,1,0],[-4,-6,0],[5.6,-4.2,0],[-9,2,0],[7,3,0],[13,-4.6,0],[13,3.5,0],[-8,-4,0],[14,-9,0],[-4,-3.5,1],[4,-3.5,1],[-10,0,1],[13,0,1],[5,1,1],[-4,1,1],[10.5,-8,1],[-8,-9,1],[0,7.5,0],[-14,0,0],[-5,-13,0],[18,0,0]].map(([x,z,l])=>V(x,l*FL,z));
 function reset(keepMission){
-  Object.assign(S,{feet:0,jy:0,vy:0,onFloor:true,hp:100,stance:'stand',prone:false,rollT:null,slideT:null,cool:0,dir:V(),speed:0,heading:0,gun:null,ammo:0,reserve:0,reload:0,fireCd:0,kick:0,dead:0,noise:0,heard:0,move:V(),boost:0});
-  Object.assign(D,{pos:V(-3,FL,-3.5),heading:Math.PI/2,state:'patrol',sus:0,hp:100,gun:null,path:[],goal:null,wait:1.5,speed:0,aim:0,fireCd:1,lost:0,last:V(),sees:false,search:0,dead:0,repath:0,punch:0,look:0,step:0,ammo:2,reserve:10,stock:undefined,reload:0,senseT:0,frac:0});
+  Object.assign(S,{feet:0,jy:0,vy:0,onFloor:true,hp:100,stance:'stand',prone:false,rollT:null,slideT:null,cool:0,dir:V(),speed:0,heading:0,gun:null,ammo:0,reserve:0,reload:0,fireCd:0,kick:0,dead:0,noise:0,heard:0,move:V(),boost:0,slow:0,trapT:0});
+  Object.assign(D,{pos:V(-3,FL,-3.5),heading:Math.PI/2,state:'patrol',sus:0,hp:100,gun:null,path:[],goal:null,wait:1.5,speed:0,aim:0,fireCd:1,lost:0,last:V(),sees:false,search:0,dead:0,repath:0,punch:0,look:0,step:0,ammo:2,reserve:10,stock:undefined,reload:0,senseT:0,frac:0,bag:['caltrop','fakeletter','snare'],sel:0});
   Object.assign(S,{wake:0,hide:null,bag:[],sel:0,carry:false,stam:100,tired:false,used:9,key:false,locked:true,broken:false,vault:null,delivered:0,tries:0});
-  nvg=false;setPower(false);power.cd=0;Object.assign(D,{open:null,openCd:0,doorWait:0,down:0,bash:0,busy:null,check:null,stun:0,fall:false,seenT:9});spawnItems();doors?.reset();Object.assign(R,{t:0,talk:0});
+  nvg=false;setPower(false);power.cd=0;Object.assign(D,{open:null,openCd:0,doorWait:0,down:0,bash:0,busy:null,check:null,stun:0,fall:false,seenT:9});spawnItems();spawnAmmo();dtrapRoot.clear();dtraps=[];doors?.reset();Object.assign(R,{t:0,talk:0});
   {const k=keySpots[Math.random()*keySpots.length|0];keyObj.position.set(...k);keyObj.visible=true;keyLight.position.set(k[0],k[1]+.15,k[2])}
   pos.set(1.6,1.62,-1.3);yaw=2.4;pitch=-.08;S.heading=yaw+Math.PI;over=null;end.style.display='none';
   guns.forEach((g,i)=>{g.owner=null;rackGun(i)});
@@ -218,6 +218,7 @@ function interact(){if(S.down>0||over||S.vault)return;
   {const d=nearDoor();if(d&&!nearLoose()&&!nearKey()){useDoor(d);return}}
   {const c=nearCloset();if(c&&!nearLoose()){enterCloset(c);return}}
   {const o=nearLoose();if(o&&!(S.carry&&nearSleigh())){takeItem(o);return}}
+  {const fl=nearFakeLetter();if(fl){triggerFakeLetter(fl);return}}
   if(mission.interact())return;
   if(atRack()&&S.locked&&S.key&&!S.broken){toggleLock();return}
   if(!S.gun){const g=nearGun();if(g){S.gun=g;g.owner='santa';g.onRack=false;if(S.stock===undefined){S.ammo=2;S.reserve=12}else{S.ammo=Math.min(2,S.stock);S.reserve=S.stock-S.ammo}S.reload=0;click(.5);say('ショットガンを手に入れた。クリック（F）：撃つ　R：込める　E：置く');return}}
@@ -247,6 +248,8 @@ function shoot(from,dir,spread,per,target){let total=0;
   return total}
 addEventListener('keydown',e=>{(dadMode?pk:keys)[e.code]=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault();if(!(isRunning()||force)||e.repeat)return;
   if(dadMode){if(over)return;
+    const dslot=['Digit1','Digit2','Digit3'].indexOf(e.code);if(dslot>=0&&dslot<D.bag.length){D.sel=dslot;click(.3)}
+    if(e.code==='KeyT')dadUseItem();
     if(e.code==='KeyV')pview=1-pview;if(e.code==='KeyE')dadUse();if(e.code==='KeyF')dadFire();if(e.code==='KeyR'&&D.gun&&!D.reload&&D.ammo<2){if(D.reserve>0){D.reload=1.8;click(.4)}else say('予備弾がない！',1.4)}return}
   if(over)return;
   if(mission.intro){if(e.code==='KeyE'||e.code==='Space'||e.code==='Enter')mission.endIntro();return}
@@ -284,6 +287,8 @@ function moveSanta(dt){
   const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0),n=Math.hypot(f,s)||1;
   S.move.set((-Math.sin(yaw)*f+Math.cos(yaw)*s)/n,0,(-Math.cos(yaw)*f-Math.sin(yaw)*s)/n);
   S.cool-=dt;S.fireCd-=dt;S.kick*=Math.exp(-dt*9);
+  if(S.slow>0)S.slow=Math.max(0,S.slow-dt);
+  if(S.trapT>0){S.trapT=Math.max(0,S.trapT-dt);S.speed=0;return}
   if(S.hide?.type==='closet'){S.speed=0;S.stance='stand';S.used+=dt;S.stam=Math.min(100,S.stam+18*dt);yaw=S.hide.c.yaw+clamp(wrap(yaw-S.hide.c.yaw),-.75,.75);pitch=clamp(pitch,-.45,.3);return}
   if(!S.vault&&!dadMode)unstick(pos,S.feet,S.prone);
   S.used+=dt;if(S.used>.6)S.stam=Math.min(100,S.stam+14*dt*(S.prone||keys.KeyC||S.speed<.2?1.3:1));if(S.tired&&S.stam>=25)S.tired=false;
@@ -299,7 +304,8 @@ function moveSanta(dt){
   if(S.boost>0)S.boost=Math.max(0,S.boost-dt);
   if(S.rollT==null&&S.slideT==null&&(f||s)){
     v=S.stance==='prone'?.85:S.stance==='crouch'?1.3:keys.ShiftLeft&&!S.tired?3.9:2.35;
-    if(S.boost>0)v*=1.38}
+    if(S.boost>0)v*=1.38;
+    if(S.slow>0)v*=.55}
   if(keys.ShiftLeft&&!S.tired&&S.stance==='stand'&&S.speed>2.7){S.stam=Math.max(0,S.stam-(S.boost>0?7:13)*dt);S.used=0;if(!S.stam)S.tired=true}
   let moved=0;
   if(v!=null){const dx=dir.x*v*dt,dz=dir.z*v*dt,ox=pos.x,oz=pos.z;
@@ -348,11 +354,53 @@ function findHop(){const d=S.move.lengthSq()>0?S.move.clone().normalize():fwdOf(
 function hop(q){if(!spend(8))return;S.vault={t:0,from:pos.clone(),x:q.x,z:q.z,hop:q.h,y:S.feet,dur:.5+.14*Math.hypot(q.x-pos.x,q.z-pos.z)};S.heading=Math.atan2(q.d.x,q.d.z);S.prone=false;S.rollT=S.slideT=null;noise(.3,800,.2,'bandpass',1);S.heard=Math.max(S.heard,4)}
 /* ---------- items ---------- */
 const itemRoot=new THREE.Group();scene.add(itemRoot);let loose=[],traps=[];
+const ammoRoot=new THREE.Group();scene.add(ammoRoot);let ammoBoxes=[];
+const dtrapRoot=new THREE.Group();scene.add(dtrapRoot);let dtraps=[],dtrapId=0;
 const glow=(o,c)=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:c,transparent:true,opacity:.5,depthWrite:false,blending:THREE.AdditiveBlending}));s.scale.setScalar(.22);s.position.y=.22;o.add(s)};
 function drop(type,x,y,z){const g=itemModel(type);g.position.set(x,y,z);glow(g,0x9fe8ff);itemRoot.add(g);loose.push({type,g})}
 function spawnItems(list){itemRoot.clear();loose=[];traps=[];if(list){for(const [t,x,y,z] of list)drop(t,x,y,z);return}if(!nav)return;
   const cells=nav.cells.filter(c=>{const x=nx_(c),z=nz_(c);return !outside(x,z)&&!(x>7.8&&x<10&&z>-3.2&&z<3)}),types=['bell','cookie','orn','wire','cracker','bell','cookie','orn','wire','cracker'],used=[];
   for(const t of types)for(let i=0;i<60;i++){const c=cells[Math.random()*cells.length|0],p=V(nx_(c),nav.Y[c],nz_(c));if(used.some(q=>q.distanceTo(p)<3.5)||blocked(p.x,p.z,p.y))continue;used.push(p);drop(t,p.x,p.y,p.z);break}}
+function spawnAmmo(){ammoRoot.clear();ammoBoxes=[];if(!nav)return;
+  const cells=nav.cells.filter(c=>{const x=nx_(c),z=nz_(c);return !outside(x,z)&&!(x>7.8&&x<10&&z>-3.2&&z<3)}),used=[];
+  for(let n=0;n<6;n++)for(let i=0;i<60;i++){const c=cells[Math.random()*cells.length|0],p=V(nx_(c),nav.Y[c],nz_(c));
+    if(used.some(q=>q.distanceTo(p)<4)||blocked(p.x,p.z,p.y))continue;
+    used.push(p);const g=ammoModel();g.position.copy(p);glow(g,0xff8a4a);ammoRoot.add(g);ammoBoxes.push({g,p});break}}
+const nearAmmo=()=>ammoBoxes.find(o=>Math.hypot(o.p.x-D.pos.x,o.p.z-D.pos.z)<1.1&&Math.abs(o.p.y-D.pos.y)<.8&&!wallBetween(D.pos.x,D.pos.z,o.p.x,o.p.z,D.pos.y));
+const dadAhead=max=>{const f=fwdOf(pyaw+Math.PI);let x=D.pos.x,z=D.pos.z;for(let k=.2;k<=max;k+=.2){const a=D.pos.x+f.x*k,b=D.pos.z+f.z*k;if(floorAt(a,b,D.pos.y)!==D.pos.y||blocked(a,b,D.pos.y))break;x=a;z=b}return V(x,D.pos.y,z)};
+function dadUseItem(){if(over||D.stun>0)return;
+  if(dadCold()){say('外は寒くて仕掛けられない。',1.6);return}
+  const t=D.bag[D.sel];if(!t)return;
+  D.bag.splice(D.sel,1);D.sel=Math.max(0,Math.min(D.sel,D.bag.length-1));
+  const p=dadAhead(.95),g=dadItemModel(t);g.position.copy(p);g.rotation.y=D.heading;dtrapRoot.add(g);
+  const q={id:++dtrapId,type:t,g,p,yaw:D.heading};dtraps.push(q);
+  if(net)ev({e:'dtrap',id:q.id,type:t,p:[r2(p.x),r2(p.y),r2(p.z)],yaw:r2(q.yaw)});
+  click(.5);say(`${DAD_ITEMS[t][0]}を仕掛けた。`,1.8)}
+const nearFakeLetter=()=>dtraps.find(q=>q.type==='fakeletter'&&Math.hypot(q.p.x-pos.x,q.p.z-pos.z)<1.3&&Math.abs(q.p.y-S.feet)<.8&&!wallBetween(pos.x,pos.z,q.p.x,q.p.z,S.feet));
+function triggerFakeLetter(q){const i=dtraps.indexOf(q);if(i>=0){dtrapRoot.remove(q.g);dtraps.splice(i,1)}
+  boom(.7);for(let k=0;k<12;k++)puff(V(q.p.x,q.p.y+.25,q.p.z),0xd8cfc0,.18,.9,V((Math.random()-.5)*1.6,.8+Math.random(),(Math.random()-.5)*1.6),false,2.4);
+  S.trapT=Math.max(S.trapT,2);shake=Math.max(shake,.12);
+  if(net&&!dadMode){ev({e:'dgone',id:q.id,type:'fakeletter',p:[r2(q.p.x),r2(q.p.y),r2(q.p.z)]});say('偽の手紙だった！ 父親の罠だ！',2.6)}
+  else if(dadMode){const m=muted;muted=1;map.ping(q.p.x,q.p.z,q.p.y);say('偽手紙が発動した！ サンタの位置が分かった！',2.6);muted=m}
+  else say('偽の手紙だった！ 父親の罠だ！',2.6)}
+function updateDadTraps(dt){if(over||S.hide||S.vault||S.down>0)return;
+  for(let i=dtraps.length-1;i>=0;i--){const q=dtraps[i];
+    if(q.type==='fakeletter')continue;
+    if(Math.abs(S.feet-q.p.y)>=.8)continue;
+    const d=Math.hypot(pos.x-q.p.x,pos.z-q.p.z);
+    if(q.type==='caltrop'&&d<.75&&S.speed>.15){
+      dtrapRoot.remove(q.g);dtraps.splice(i,1);
+      if(dadMode&&!net)shown=true;
+      hurt(12);S.slow=Math.max(S.slow,3.5);thud(.7);noise(.25,2200,.45,'bandpass',2);
+      if(net&&!dadMode){ev({e:'dgone',id:q.id,type:'caltrop',p:[r2(q.p.x),r2(q.p.y),r2(q.p.z)]});say('まきびしを踏んだ！ 足が遅い！',2.4)}
+      else if(dadMode){const m=muted;muted=1;map.ping(q.p.x,q.p.z,q.p.y);say('サンタがまきびしを踏んだ！',2.4);muted=m}
+      else say('まきびしを踏んだ！ 足が遅い！',2.4)}
+    else if(q.type==='snare'&&d<.7){
+      dtrapRoot.remove(q.g);dtraps.splice(i,1);
+      S.trapT=Math.max(S.trapT,2.5);thud(1);noise(.2,1200,.6,'bandpass',2);shake=Math.max(shake,.1);
+      if(net&&!dadMode){ev({e:'dgone',id:q.id,type:'snare',p:[r2(q.p.x),r2(q.p.y),r2(q.p.z)]});say('足止めトラップに捕まった！',2.4)}
+      else if(dadMode){const m=muted;muted=1;map.ping(q.p.x,q.p.z,q.p.y);say('サンタが足止めトラップにかかった！',2.4);muted=m}
+      else say('足止めトラップに捕まった！',2.4)}}}
 const nearLoose=()=>loose.find(o=>{const p=o.g.position;return Math.hypot(p.x-pos.x,p.z-pos.z)<1&&Math.abs(p.y-S.feet)<.6&&!wallBetween(pos.x,pos.z,p.x,p.z,S.feet)});
 function takeItem(o){if(S.bag.length>=3){say('アイテムはもう3つ持っている。（T：使う）',1.6);return}S.bag.push(o.type);S.sel=S.bag.length-1;itemRoot.remove(o.g);loose.splice(loose.indexOf(o),1);click(.6);say(`${ITEMS[o.type][0]}：${ITEMS[o.type][1]}。（T：使う）`,3)}
 const ahead=max=>{const f=fwdOf(yaw+Math.PI);let x=pos.x,z=pos.z;for(let k=.2;k<=max;k+=.2){const a=pos.x+f.x*k,b=pos.z+f.z*k;if(floorAt(a,b,S.feet)!==S.feet||blocked(a,b,S.feet))break;x=a;z=b}return V(x,S.feet,z)};
@@ -398,7 +446,8 @@ const dadCloset=()=>{const f=fwdOf(pyaw+Math.PI);return closets.find(c=>Math.abs
 const dadDoor=()=>{const f=fwdOf(pyaw+Math.PI);return doors.near(D.pos.x,D.pos.z,D.pos.y,f.x,f.z)};
 function dadUse(){if(over||D.stun>0)return;
   if(power.off&&nearFuse(D.pos)){setPower(false);say('父親「よし、点いた」',1.6);return}
-  if(dadRack()){const g=guns.find(g=>!g.owner);if(g){D.gun=g;g.owner='dad';g.onRack=false;if(D.stock===undefined){D.ammo=2;D.reserve=10}else{D.ammo=Math.min(2,D.stock);D.reserve=D.stock-D.ammo}D.reload=0;D.rackT=.8;click(.8);say('ショットガンを取った。クリック：撃つ　R：込める',3);return}}
+  const ab=nearAmmo();if(ab){ammoRoot.remove(ab.g);ammoBoxes.splice(ammoBoxes.indexOf(ab),1);D.reserve+=4;if(D.stock!==undefined)D.stock+=4;click(.6);say('ショットガンの弾を拾った（+4発）',2);return}
+  if(dadRack()){const g=guns.find(g=>!g.owner);if(g){D.gun=g;g.owner='dad';g.onRack=false;if(D.stock===undefined){D.ammo=2;D.reserve=Math.max(10,D.reserve)}else{D.ammo=Math.min(2,D.stock);D.reserve=D.stock-D.ammo}D.reload=0;D.rackT=.8;click(.8);say('ショットガンを取った。クリック：撃つ　R：込める',3);return}}
   const c=dadCloset();if(c){noise(.4,600,.4,'bandpass',2);c.swing(1.5);if(net)ev({e:'closet',i:closets.indexOf(c)});if(S.hide&&S.hide.c===c){leaveHide();thud(1);shake=.1;shown=true;bot.state.flee=5;bot.state.hideCd=15;bot.state.threat.copy(D.pos);bot.state.key='';say('父親「見つけたぞ！」',2)}else say('父親「……誰もいないか」',1.5);return}
   const d=dadDoor();if(d){if(d.isOpen&&(doors.occupied(d,D.pos)||!S.hide&&doors.occupied(d,sPos()))){say('何かが挟まって閉まらない。',1.2);return}doors.set(d,!d.isOpen);netDoor(d)}}
 function movePlayerDad(dt){
@@ -428,7 +477,8 @@ function dadCamera(dt){const cp=Math.cos(ppitch),dir=V(-Math.sin(pyaw)*cp,Math.s
   camera.updateMatrixWorld(true)}
 function dadStart(){mission.endIntro();D.pos.set(-4,FL,-3.5);D.heading=Math.PI/2;pyaw=D.heading-Math.PI;ppitch=-.1;camD=2;say('父親「下で物音がした……。サンタを3回倒せ！」',5)}
 function dadHud(dt){
-  vig.style.opacity=0;peek.style.display='none';for(const d of[hpS.d,hpD.d,keyEl,slots,senseEl])d.style.visibility='hidden';
+  vig.style.opacity=0;peek.style.display='none';for(const d of[hpS.d,hpD.d,keyEl,senseEl])d.style.visibility='hidden';
+  slots.style.visibility='';
   const cold=!over&&dadCold();coldEl.style.opacity=cold?1:0;
   if(cold&&!wasCold)say('父親「さ、寒い……！ 外では手がかじかんで攻撃できない！」',2.6);
   wasCold=cold;
@@ -438,7 +488,8 @@ function dadHud(dt){
   const vt=(pview?'一人称':'三人称')+'　V：切り替え';if(viewEl.textContent!==vt)viewEl.textContent=vt;
   const at=cold?'寒くて攻撃できない（室内へ）':D.gun?(D.reload?'込めています…':D.ammo||D.reserve?`弾 ${D.ammo} / ${D.reserve}`:'弾切れ'):'素手（銃は書斎）';if(ammoEl.textContent!==at)ammoEl.textContent=at;
   cross.style.display=over||cold?'none':'';
-  {const dd=dadDoor(),dp=over?'':power.off&&nearFuse(D.pos)?'E：ブレーカーを戻す':dadRack()&&guns.some(g=>!g.owner)?'E：ショットガンを取る':dadCloset()?'E：クローゼットを開ける':dd?(dd.isOpen?'E：ドアを閉める':'E：ドアを開ける'):'';if(promptEl.textContent!==dp)promptEl.textContent=dp}
+  {const h='d'+D.bag.join()+D.sel;if(slots.dataset.k!==h){slots.dataset.k=h;slots.innerHTML=[0,1,2].map(i=>`<div style="width:84px;height:44px;border:${i===D.sel&&D.bag[i]?'2px solid #ffd860':'1px solid #ddd6'};background:#0009;border-radius:6px;font-size:11px;text-align:center;line-height:1.25;display:flex;flex-direction:column;justify-content:center"><b style="opacity:.6">${i+1}</b>${D.bag[i]?DAD_ITEMS[D.bag[i]][0]:''}</div>`).join('')}}
+  {const dd=dadDoor(),dp=over?'':power.off&&nearFuse(D.pos)?'E：ブレーカーを戻す':nearAmmo()?'E：弾薬を拾う（+4発）':dadRack()&&guns.some(g=>!g.owner)?'E：ショットガンを取る':dadCloset()?'E：クローゼットを開ける':dd?(dd.isOpen?'E：ドアを閉める':'E：ドアを開ける'):'';if(promptEl.textContent!==dp)promptEl.textContent=dp}
   map.draw(dt,{x:D.pos.x,z:D.pos.z,y:D.pos.y,heading:D.heading,kids:mission.test.KIDS.map(k=>({x:k.x,z:k.z,name:k.name,done:k.done,read:true}))})}
 function setDad(v){dadMode=v;wasCold=false;coldEl.style.opacity=0;mission.quiet(v);gauge.style.display='none';muted=1;dadM.setFirst(false);
   if(!v){for(const d of[hpS.d,hpD.d,keyEl,slots,senseEl])d.style.visibility=''}}
@@ -449,7 +500,7 @@ function hurt(n){if(S.inv>0||S.down>0||over)return;if(net&&dadMode){ev({e:'hurt'
   if(S.hearts<=0){gameOver('caught');return}S.down=3.2;if(!dadMode)say(pick(L.santaDown),3)}
 function respawn(){const eye=V(D.pos.x,D.pos.y+1.66,D.pos.z);let best=null,bs=-1e9;
   for(const p of RESPAWN){if(blocked(p.x,p.z,p.y))continue;const seen=canSee(eye,V(p.x,p.y+1.2,p.z)),score=Math.hypot(p.x-D.pos.x,p.z-D.pos.z)+Math.abs(p.y-D.pos.y)*3-(seen?1000:0);if(score>bs){bs=score;best=p}}
-  pos.x=best.x;pos.z=best.z;S.feet=best.y;S.hp=100;S.stam=100;S.tired=false;S.dead=0;S.inv=3;S.down=0;S.boost=0;camD=2.3;
+  pos.x=best.x;pos.z=best.z;S.feet=best.y;S.hp=100;S.stam=100;S.tired=false;S.dead=0;S.inv=3;S.down=0;S.boost=0;S.slow=0;S.trapT=0;camD=2.3;
   Object.assign(D,{open:null,busy:null,check:null,stun:0,dead:0,sus:0,path:[],sees:false,frac:0,aim:0,lost:0,wait:8,state:'patrol'});D.last.copy(D.pos);bot?.reset();
   if(!dadMode)say('復活した。3秒間は気づかれない（撃つと解除）。',4)}
 const snapshot=()=>({spots:S.spots,clock:S.clock,delivered:S.delivered,key:S.key,keyAt:keyObj.position.toArray(),locked:S.locked,broken:S.broken,gun:S.gun?guns.indexOf(S.gun):-1,ammo:S.ammo,reserve:S.reserve,stock:S.stock,mission:mission.save(),bag:[...S.bag],loose:loose.map(o=>[o.type,...o.g.position.toArray()])});
@@ -609,12 +660,18 @@ function netReceive(m){if(!net||!m||typeof m!=='object')return;
   else if(!dadMode){
     if(m.e==='hurt')hurt(clamp(num(m.n),0,60));
     else if(m.e==='closet'){const c=closets[m.i];if(!c)return;c.swing(1.5);noise(.4,600,.4,'bandpass',2);if(S.hide?.c===c){leaveHide();thud(1);shake=.12;say('父親「見つけたぞ！」',2)}}
-    else if(m.e==='gone'){const i=traps.findIndex(q=>q.id===m.id);if(i>=0){itemRoot.remove(traps[i].g);traps.splice(i,1)}}}
+    else if(m.e==='gone'){const i=traps.findIndex(q=>q.id===m.id);if(i>=0){itemRoot.remove(traps[i].g);traps.splice(i,1)}}
+    else if(m.e==='dtrap'&&DAD_ITEMS[m.type]&&Array.isArray(m.p)&&m.p.length===3&&m.p.every(Number.isFinite)){const g=dadItemModel(m.type),p=V(...m.p);g.position.copy(p);g.rotation.y=num(m.yaw);dtrapRoot.add(g);dtraps.push({id:m.id,type:m.type,g,p,yaw:num(m.yaw)})}}
   else{
     if(m.e==='shot'&&D.hp>0){D.hp=Math.max(0,D.hp-clamp(num(m.n),0,60));dadM.hit();vigA=1;shake=.1;if(!D.hp){stun(8,true);say('撃たれて倒れた！ 8秒で起き上がる。',3)}}
     else if(m.e==='stun'){stun(clamp(num(m.t),0,4),false);dadM.hit();say('父親「うおっ！？」',2)}
     else if(m.e==='alarm'){say('父親「子供の声だ！」',2.5);map.ping(pos.x,pos.z,S.feet)}
-    else if(m.e==='trap'&&ITEMS[m.type]&&Array.isArray(m.p)){const g=itemModel(m.type,m.type!=='bell'),p=V(...m.p);g.position.copy(p);if(m.type==='wire')g.rotation.y=num(m.yaw);itemRoot.add(g);traps.push({id:m.id,type:m.type,g,p,yaw:num(m.yaw),t:7,ring:0})}}}
+    else if(m.e==='trap'&&ITEMS[m.type]&&Array.isArray(m.p)){const g=itemModel(m.type,m.type!=='bell'),p=V(...m.p);g.position.copy(p);if(m.type==='wire')g.rotation.y=num(m.yaw);itemRoot.add(g);traps.push({id:m.id,type:m.type,g,p,yaw:num(m.yaw),t:7,ring:0})}
+    else if(m.e==='dgone'){const i=dtraps.findIndex(q=>q.id===m.id);if(i>=0){dtrapRoot.remove(dtraps[i].g);dtraps.splice(i,1)}
+      if(Array.isArray(m.p)&&m.p.length>=3)map.ping(num(m.p[0]),num(m.p[2]),num(m.p[1]));
+      noise(.25,1800,.5,'bandpass',2);
+      const msg=m.type==='caltrop'?'サンタがまきびしを踏んだ！':m.type==='fakeletter'?'偽手紙が発動した！ サンタの位置が分かった！':'サンタが足止めトラップにかかった！';
+      say(msg,2.6)}}}
 
 /* ================= camera, poses, HUD ================= */
 const camClear=(x,y,z,base)=>y>base+.1&&y<base+3&&!WALLS.some(([a,b,c,d,e,f])=>base>e&&base<f&&x>a-.14&&x<b+.14&&z>c-.14&&z<d+.14);
@@ -640,9 +697,9 @@ function update(t,dt){
       if(S.clock>=NIGHT){S.clock=NIGHT;if(!(net&&dadMode))gameOver('dawn')}}
     else if(S.finale)finaleStep(dt);
     if(net&&dadMode){if(!over){remoteSanta(dt);movePlayerDad(dt);hearSanta(dt);updateTraps(dt);netTick(dt)}}
-    else if(net){moveSanta(dt);updateHide();if(!over){remoteDad(dt);netTraps(dt);netTick(dt)}}
-    else if(dadMode){asSanta(()=>{if(!over)bot.update(dt);moveSanta(dt)});updateHide();if(!over){movePlayerDad(dt);hearSanta(dt);updateTraps(dt)}}
-    else{moveSanta(dt);updateHide();updateDad(dt);if(!over)updateTraps(dt)}updateFx(dt);}
+    else if(net){moveSanta(dt);updateHide();if(!over){remoteDad(dt);netTraps(dt);updateDadTraps(dt);netTick(dt)}}
+    else if(dadMode){asSanta(()=>{if(!over)bot.update(dt);moveSanta(dt)});updateHide();if(!over){movePlayerDad(dt);hearSanta(dt);updateTraps(dt);updateDadTraps(dt)}}
+    else{moveSanta(dt);updateHide();updateDad(dt);if(!over){updateTraps(dt);updateDadTraps(dt)}}updateFx(dt);}
   if(over==='lose'&&S.finale?.reason==='caught')S.dead=Math.min(1,S.dead+dt*1.6);
   santa.root.visible=!S.hide&&!(S.inv>0&&!over&&(time*9|0)%2===0);
   const st=S.stance;eyeH+=(EYE[st]-eyeH)*(1-Math.exp(-dt*10));
@@ -699,9 +756,9 @@ function update(t,dt){
   const at=S.gun?(S.reload?'込めています…':`弾 ${S.ammo} / ${S.reserve}`):'';if(ammoEl.textContent!==at)ammoEl.textContent=at;
   cross.style.display=S.gun&&!S.carry&&view!==2&&!over?'':'none';hitmark.style.opacity=Math.max(0,hitmark.style.opacity-dt*4);
   cross.style.display=S.hide?'none':cross.style.display;
-  {const h=S.bag.join()+S.sel;if(slots.dataset.k!==h){slots.dataset.k=h;slots.innerHTML=[0,1,2].map(i=>`<div style="width:84px;height:44px;border:${i===S.sel&&S.bag[i]?'2px solid #ffd860':'1px solid #ddd6'};background:#0009;border-radius:6px;font-size:11px;text-align:center;line-height:1.25;display:flex;flex-direction:column;justify-content:center"><b style="opacity:.6">${i+1}</b>${S.bag[i]?ITEMS[S.bag[i]][0]:''}</div>`).join('')}}
+  if(!dadMode){const h=S.bag.join()+S.sel;if(slots.dataset.k!==h){slots.dataset.k=h;slots.innerHTML=[0,1,2].map(i=>`<div style="width:84px;height:44px;border:${i===S.sel&&S.bag[i]?'2px solid #ffd860':'1px solid #ddd6'};background:#0009;border-radius:6px;font-size:11px;text-align:center;line-height:1.25;display:flex;flex-direction:column;justify-content:center"><b style="opacity:.6">${i+1}</b>${S.bag[i]?ITEMS[S.bag[i]][0]:''}</div>`).join('')}}
   if(!dadMode){const nl=!(over||S.vault||S.hide)&&nearLoose(),nd=!(over||S.vault||S.hide||nl)&&nearDoor(),nw=!(over||S.vault||S.hide)&&nearWindow();
-    const pr=over||S.vault?'':S.hide?(S.hide.type==='closet'?'E：出る':''):!power.off&&power.cd<=0&&nearFuse(sPos())?'E：ブレーカーを落とす':nearKey()?'E：鍵を拾う':nl?`E：${ITEMS[nl.type][0]}を拾う`:nd?(nd.isOpen?'E：ドアを閉める':'E：ドアを開ける'):nearCloset()?'E：クローゼットに隠れる':mission.prompt()||(!S.gun&&nearGun()?'E：ショットガンを取る':atRack()&&S.key&&!S.broken?(S.locked?'E／G：鍵を開ける':'G：ラックに鍵をかける'):atRack()&&S.locked?'鍵がかかっている':nw?(nw.f>0?'E：窓から飛び降りる':'E：窓を乗り越える'):nearSleigh()?'E：ソリに乗って帰る':'');
+    const pr=over||S.vault?'':S.hide?(S.hide.type==='closet'?'E：出る':''):!power.off&&power.cd<=0&&nearFuse(sPos())?'E：ブレーカーを落とす':nearKey()?'E：鍵を拾う':nl?`E：${ITEMS[nl.type][0]}を拾う`:nd?(nd.isOpen?'E：ドアを閉める':'E：ドアを開ける'):nearCloset()?'E：クローゼットに隠れる':nearFakeLetter()?'E：手紙を読む':mission.prompt()||(!S.gun&&nearGun()?'E：ショットガンを取る':atRack()&&S.key&&!S.broken?(S.locked?'E／G：鍵を開ける':'G：ラックに鍵をかける'):atRack()&&S.locked?'鍵がかかっている':nw?(nw.f>0?'E：窓から飛び降りる':'E：窓を乗り越える'):nearSleigh()?'E：ソリに乗って帰る':'');
     if(promptEl.textContent!==pr)promptEl.textContent=pr}
   const alert=D.state==='hunt'||D.state==='arm';
   const snt=D.hp<=0?'':alert?(D.sees?'！ 見られている':'！ 追われている'):D.sus>.02||D.state==='look'?'？ 怪しんでいる':'気づかれていない';if(senseEl.children[0].textContent!==snt)senseEl.children[0].textContent=snt;
@@ -721,7 +778,7 @@ occSkip.add(mission.root);hideHud(true);
 reset();
 return{requestLock,setTorchShadow(v){torch.castShadow=!!v;torch.shadow.autoUpdate=power.off&&!!v;if(v)torch.shadow.needsUpdate=true},setLowLights(v){rackLight.visible=!v;keyLight.visible=!v},get nvg(){return nvg&&power.off&&!dadMode},startNet,stopNet,netReceive,get net(){return net},santa,dad:dadM,loadSave,viewPos,get sens(){return sens},set sens(v){sens=v;try{localStorage.setItem('sn_sens',v)}catch{}},get dadMode(){return dadMode},get blackout(){return power.off},setMode(v){setDad(v)},get hasSave(){return!!save},get dimFire(){return mission.dimFire},update,init,reset,get feet(){return S.feet},
   /* hooks for automated tests */
-  test:{power,flipBreaker,setPower,torch,maybeOpen,peekInto,get view(){return dadMode?[pyaw,ppitch]:[yaw,pitch]},dadFire,dadUse,pk,botKeys,get bot(){return bot},setLook(y,p){pyaw=y;ppitch=p},get shown(){return shown},get doors(){return doors},useDoor,useItem,findHop,enterCloset,leaveHide,spawnItems,bedAt,blocked,get closets(){return closets},get loose(){return loose},get traps(){return traps},solids,hurt,gameOver,snapshot,mission,alarm,toggleLock,R,door,keyObj,reset(){reset();mission.endIntro();S.wake=0;pos.set(1.6,1.62,-1.3);yaw=2.4;pitch=-.08;S.heading=yaw+Math.PI;camD=2.3;say('',0)},S,D,keys,guns,fire,interact,reload,startRoll,canSee,findPath,get nav(){return nav},get over(){return over},get occ(){return occ.length},
+  test:{power,flipBreaker,setPower,torch,maybeOpen,peekInto,get view(){return dadMode?[pyaw,ppitch]:[yaw,pitch]},dadFire,dadUse,dadUseItem,spawnAmmo,get ammoBoxes(){return ammoBoxes},get dtraps(){return dtraps},pk,botKeys,get bot(){return bot},setLook(y,p){pyaw=y;ppitch=p},get shown(){return shown},get doors(){return doors},useDoor,useItem,findHop,enterCloset,leaveHide,spawnItems,bedAt,blocked,get closets(){return closets},get loose(){return loose},get traps(){return traps},solids,hurt,gameOver,snapshot,mission,alarm,toggleLock,R,door,keyObj,reset(){reset();mission.endIntro();S.wake=0;pos.set(1.6,1.62,-1.3);yaw=2.4;pitch=-.08;S.heading=yaw+Math.PI;camD=2.3;say('',0)},S,D,keys,guns,fire,interact,reload,startRoll,canSee,findPath,get nav(){return nav},get over(){return over},get occ(){return occ.length},
     look(y,p){yaw=y;pitch=p},setView(v){view=v},press(code){force=true;dispatchEvent(new KeyboardEvent('keydown',{code}));keys[code]=false;force=false},
     place(x,z,h=0){S.feet=h;pos.x=x;pos.z=z;camD=2.3},dadAt(x,z,h,head){D.pos.set(x,h,z);D.heading=head;D.path=[];D.wait=99;D.state='patrol';D.sus=0;D.look=0;D.senseT=0},
     step(n,dt=1/30){force=true;for(let i=0;i<n;i++)update(i*dt,dt);force=false}}};

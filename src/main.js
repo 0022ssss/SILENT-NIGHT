@@ -6,7 +6,7 @@ import {RenderPass} from 'three/examples/jsm/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {mergeStill,mergeGroup,meshesOf,freeze} from './merge.js';
 import A from './assets.js';
 import {createCinema} from './cinema.js';
 import {L,pick} from './lines.js';
@@ -346,7 +346,11 @@ const SN=6000,sp=new Float32Array(SN*3);
 for(let i=0;i<SN;i++){let x,z;do{x=-22+rnd()*46;z=-18+rnd()*32}while(x>-12.3&&x<16.7&&z>-10.9&&z<5.3);sp.set([x,rnd()*8,z],i*3)}
 const snowG=new THREE.BufferGeometry();snowG.setAttribute('position',new THREE.BufferAttribute(sp,3));
 const flake=canvasTex(32,32,g=>{const r=g.createRadialGradient(16,16,0,16,16,15);r.addColorStop(0,'#fff');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,32,32)});
-const snow=new THREE.Points(snowG,new THREE.PointsMaterial({map:flake,size:.06,transparent:true,depthWrite:false,color:0xcfdcff}));scene.add(snow);
+const snow=new THREE.Points(snowG,new THREE.PointsMaterial({map:flake,size:.06,transparent:true,depthWrite:false,color:0xcfdcff}));const fallT={value:0};
+/* the flakes fall in the vertex shader; the processor no longer moves 6000 points every frame */
+snow.material.onBeforeCompile=q=>{q.uniforms.snowT=fallT;q.vertexShader='uniform float snowT;attribute float num;\n'+q.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.y=mod(transformed.y-snowT*(.35+mod(num,7.)*.04),8.);transformed.x+=.08*(cos(num)-cos(snowT+num));')};
+snowG.setAttribute('num',new THREE.BufferAttribute(Float32Array.from({length:SN},(_,i)=>i),1));
+scene.add(snow);
 
 /* ---------- lights ---------- */
 const hemiL=new THREE.HemisphereLight(0x5876b0,0x33231a,1.7);scene.add(hemiL);
@@ -384,7 +388,9 @@ async function model(name,x,y,z,ry=0,o={}){
   g.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3());
   if(o.on)y=tops[o.on]??y;g.position.set(x-c.x,y-(o.hang?b.max.y:b.min.y),z-c.z);
   if(o.id)tops[o.id]=y+b.max.y-b.min.y;
-  g.traverse(m=>{if(m.isMesh){m.castShadow=!o.hang;m.receiveShadow=true}});
+  g.traverse(m=>{if(!m.isMesh)return;m.castShadow=!o.hang;m.receiveShadow=true;
+    /* 'transmission' glass makes three.js draw the whole house a second time; plain see-through glass does not */
+    const q=m.material;if(q.transmission>0){q.transmission=0;q.transparent=true;q.depthWrite=false;q.opacity=/wine_(red|light)/.test(q.name)?.85:/wine_clear/.test(q.name)?.6:.3;q.roughness=Math.min(q.roughness,.12)}});
   const up=y>FL-.5;(!o.solid&&!o.id?(up?decor1:decor0):(up?f1:f0)).add(g);
   if(o.solid||o.id){g.updateMatrixWorld(true);const k=new THREE.Box3().setFromObject(g),f=up?FL:0;
     if(o.solid){solid(k.min.x,k.max.x,k.min.z,k.max.z,f-1,f+2.2);solids[solids.length-1].h=k.max.y-f}
@@ -458,7 +464,7 @@ function setFlat(on){if(on===flatOn)return;flatOn=on;const seen=new Set();
     if(ch)m.needsUpdate=true}})}
 function setShadow(l,size){l.castShadow=!!size;if(size&&l.shadow.mapSize.x!==size){l.shadow.mapSize.set(size,size);l.shadow.map?.dispose();l.shadow.map=null}}
 function apply(){const c=Q[q],pr=Math.min(devicePixelRatio,c.px);renderer.setPixelRatio(pr);renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(pr);composer.setSize(innerWidth,innerHeight);
-  camera.aspect=innerWidth/innerHeight;camera.far=c.perf?42:90;camera.updateProjectionMatrix();setShadow(moonL,c.moon);setShadow(fireL,c.pt);game.setTorchShadow?.(c.torch);game.setLowLights?.(c.flat);
+  camera.aspect=innerWidth/innerHeight;camera.far=c.perf?42:90;camera.updateProjectionMatrix();setShadow(moonL,c.moon);setShadow(fireL,c.pt);shAll=2;game.setTorchShadow?.(c.torch);game.setLowLights?.(c.flat);
   const anyShadow=!!(c.moon||c.pt||c.torch);renderer.shadowMap.enabled=anyShadow;renderer.shadowMap.autoUpdate=anyShadow;if(!anyShadow)renderer.shadowMap.needsUpdate=false;
   for(let i=0;i<pool.length;i++){pool[i].l.visible=i<c.lights;if(i>=c.lights){pool[i].k=-1;pool[i].base=0;pool[i].l.intensity=0}}
   for(const t of texList){if(t.anisotropy!==c.aniso){t.anisotropy=c.aniso;t.needsUpdate=true}}
@@ -483,6 +489,8 @@ function crackle(vol){if(!ac||!crackleBuf||vol<.02)return;const s=ac.createBuffe
 const pos=new THREE.Vector3(1.6,1.62,-1.3);let running=false,mode='title';
 renderer.localClippingEnabled=true;
 const cv=$('#c');
+/* lamps out of reach add exactly nothing, so do not compute their shading */
+THREE.ShaderChunk.lights_fragment_begin=THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight, geometryPosition','if ( directLight.visible ) RE_Direct( directLight, geometryPosition');
 /* the in-game HUD is laid out for at least 1100x700 and shrunk as a whole on smaller windows, so its parts keep their places */
 const fitHud=()=>{const h=$('#hud'),s=Math.min(1,innerWidth/1100,innerHeight/700);h.style.transform=`scale(${s})`;h.style.width=innerWidth/s+'px';h.style.height=innerHeight/s+'px'};
 addEventListener('resize',fitHud);fitHud();
@@ -610,37 +618,51 @@ $('#net .back').addEventListener('click',()=>{leave();$('#menu').classList.remov
 $('#br').oninput=e=>{bright=+e.target.value;renderer.toneMappingExposure=bright};
 const fill=new THREE.PointLight(0xffd9b0,.8,3.5,2);scene.add(fill);
 const archRoots=scene.children.filter(o=>o!==decor&&o!==f0&&o!==f1&&o!==proxy0&&o!==proxy1&&o!==snow&&o!==moon&&o!==star&&!o.isLight);
-function mergeGroup(roots,target){
-  scene.updateMatrixWorld(true);
-  const buckets=new Map();
-  const walk=o=>{
-    if(o.isMesh&&!o.isInstancedMesh&&!o.isSkinnedMesh&&o.geometry?.attributes?.position&&o.material&&!Array.isArray(o.material)&&!o.material.isShaderMaterial&&!o.material.userData?.keepMap){
-      const k=o.material.id+'|'+(o.castShadow?1:0)+'|'+(o.receiveShadow?1:0);
-      let b=buckets.get(k);if(!b){b={mat:o.material,cast:o.castShadow,recv:o.receiveShadow,list:[]};buckets.set(k,b)}
-      b.list.push(o)}
-    for(let i=0;i<o.children.length;i++)walk(o.children[i])};
-  for(const r of roots)walk(r);
-  for(const b of buckets.values()){
-    if(b.list.length<2)continue;
-    const hasUv=b.list.every(m=>!!m.geometry.attributes.uv);
-    const geos=[];
-    for(const m of b.list){
-      const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
-      if(!g.attributes.normal)g.computeVertexNormals();
-      for(const a of Object.keys(g.attributes))if(a!=='position'&&a!=='normal'&&!(hasUv&&a==='uv'))g.deleteAttribute(a);
-      g.applyMatrix4(m.matrixWorld);geos.push(g)}
-    const merged=mergeGeometries(geos,false);
-    for(const g of geos)g.dispose();
-    if(!merged)continue;
-    const mesh=new THREE.Mesh(merged,b.mat);mesh.castShadow=b.cast;mesh.receiveShadow=b.recv;target.add(mesh);
-    for(const m of b.list)m.parent?.remove(m)}}
+/* ---------- nothing is drawn that cannot be seen ---------- */
+const inside=(x,z)=>x>-11.9&&x<16.3&&z>-10.5&&z<4.92,stairs=(x,z,m=0)=>x>5-m&&x<11.4+m&&z>-5-m&&z<4.92+m;
+/* 'a' ground-floor rooms, 'b' upstairs rooms, 'o' always drawn: outdoors, walls, and all that can be seen through the stairwell */
+const regionOf=(o,b)=>{const x=(b.min.x+b.max.x)/2,z=(b.min.z+b.max.z)/2;
+  if(b.min.x<-11.93||b.max.x>16.33||b.min.z<-10.53||b.max.z>4.93||!inside(x,z)||b.max.x>5&&b.min.x<11.4&&b.max.z>-5||b.min.y<-.2||b.max.y>FL+2.95)return'o';
+  return b.max.y<FL?'a':b.min.y>FL-.12?'b':'o'};
+const rooms={a:[],b:[]},casters=[],FIRE=new THREE.Box3(new THREE.Vector3(-7,-1,-4.5),new THREE.Vector3(7,3,5));
+function tidy(){scene.updateMatrixWorld(true);
+  const arch=mergeStill(archRoots.flatMap(meshesOf),scene),deco=mergeStill(meshesOf(decor),decor,{region:regionOf});
+  for(const g of[proxy0,proxy1])mergeStill(meshesOf(g),g);
+  for(const d of game.doors.list)mergeGroup(d.leaf,d.q.o);for(const g of game.closetParts)mergeGroup(g);
+  const props=[f0,f1].flatMap(g=>g.children.concat(g.children.flatMap(c=>c===decor0||c===decor1?c.children:[]))).filter(c=>c!==decor0&&c!==decor1),bx=new THREE.Box3();
+  for(const c of props){const r=regionOf(c,bx.setFromObject(c));rooms[r]?.push(c);const near=r!=='b'&&bx.intersectsBox(FIRE);for(const m of meshesOf(c))if(m.castShadow){m.userData.nearFire=near;casters.push(m)}}
+  for(const m of deco){const r=m.userData.region;rooms[r]?.push(m);if(r!=='o'&&m.castShadow){m.userData.nearFire=r==='a';casters.push(m)}}
+  /* children asleep, wardrobes and inner doors: only on the floor where they can be seen */
+  for(const o of[...game.beds,...game.closets.map(c=>c.group),...game.doors.list.map(d=>d.g)]){const r=regionOf(o,bx.setFromObject(o));if(r==='o')continue;rooms[r].push(o);const near=bx.intersectsBox(FIRE);for(const m of meshesOf(o))if(m.castShadow){m.userData.nearFire=near;casters.push(m)}}
+  for(const g of[...arch,decor,f0,f1,proxy0,proxy1])freeze(g)}
+let shownRooms='';
+function showRooms(k){if(k===shownRooms)return;shownRooms=k;for(const r of['a','b'])for(const o of rooms[r])o.visible=k.includes(r)}
+/* ---------- shadows are redrawn only while something that casts one is moving ---------- */
+let shAll=2,shTurn=0,shSet='',shWas=false,shFire=false,shIdle=0;const shPos=[];
+function castSet(k){if(k===shSet)return;shSet=k;for(const m of casters)m.castShadow=k==='all'||k==='fire'&&m.userData.nearFire}
+function shadows(outside){
+  const c=Q[q];if(!renderer.shadowMap.enabled)return;
+  const a=moonL.shadow,b=fireL.shadow;a.autoUpdate=b.autoUpdate=false;a.needsUpdate=b.needsUpdate=false;
+  let moon=false,fire=false,moonZone=false,fireZone=false,moving=game.shadowMove;shIdle=(shIdle+1)%6;
+  game.movers.forEach((r,i)=>{const p=r.position,o=shPos[i]||(shPos[i]={x:0,y:0,z:0,v:null,r:0}),mv=Math.abs(p.x-o.x)+Math.abs(p.y-o.y)+Math.abs(p.z-o.z)>.002||Math.abs(r.rotation.y-o.r)>.004||r.visible!==o.v;
+    if(mv){o.x=p.x;o.y=p.y;o.z=p.z;o.v=r.visible;o.r=r.rotation.y}
+    /* moonlight only comes in near the outer walls */
+    const edge=p.x<-8.6||p.x>13||p.z<-7.2||p.z>1.6,hearth=p.y<1.6&&Math.hypot(p.x,p.z+2.2)<8.5;
+    moonZone||=edge;fireZone||=hearth;if(mv||shIdle===i){moon||=edge;fire||=hearth}});
+  if(moving){moon=fire=true}if(moonZone!==shWas){moon=true;shWas=moonZone}if(fireZone!==shFire){fire=true;shFire=fireZone}
+  if(!c.moon)moon=false;if(!c.pt||game.viewPos.y>1.6)fire=false;
+  if(shAll>0){shAll--;if(shAll){castSet('all');a.needsUpdate=!!c.moon}else{castSet('fire');b.needsUpdate=!!c.pt}return}
+  /* one light per frame, each with only the things that can throw a shadow in it */
+  shTurn^=1;if(moon&&fire){if(shTurn)fire=false;else moon=false}
+  if(game.torchOn)castSet('all');else if(moon)castSet(outside?'out':'all');else if(fire)castSet('fire');
+  a.needsUpdate=moon;b.needsUpdate=fire}
 const game=createGame({scene,camera,canvas:cv,solids,FL,pos,WINDOWS,HOLES,onOver,isRunning:()=>running,sound:()=>ac});
 addEventListener('keydown',e=>{if($('#menu').hidden)return;const list=[...document.querySelectorAll('#menu button')].filter(b=>!b.disabled&&b.offsetParent);const i=list.indexOf(document.activeElement);
   if(e.code==='ArrowDown'||e.code==='ArrowUp'){e.preventDefault();const b=list[(i+(e.code==='ArrowDown'?1:-1)+list.length)%list.length];b?.focus();bell(1320,.03,.25)}
   if((e.code==='Enter'||e.code==='Space')&&i>=0){e.preventDefault();list[i].click()}});
 const floorAt=(x,z,y)=>x<-12||x>16.4||z<-10.6||z>5?0:x>8.2&&x<9.6&&z>-2.8&&z<2.6?(2.6-z)/5.4*FL:y>FL/2?FL:0;
 const blocked=(x,z,y)=>Math.abs(floorAt(x,z,y)-y)>.35||solids.some(([a,b,c,d,e,f])=>y>e&&y<f&&x>a-.24&&x<b+.24&&z>c-.24&&z<d+.24);
-let indoorAmt=1;const _fp=new THREE.Vector3();
+let indoorAmt=1,wasOut=false;const _fp=new THREE.Vector3();
 function frame(t,dt){
   if(cine.mode){cine.update(dt);if(cine.mode){cine.render();return}}
   game.update(t,dt);const feet=game.viewPos.y,vx=game.viewPos.x,vz=game.viewPos.z;
@@ -652,6 +674,9 @@ function frame(t,dt){
   const nearStairs=vx>7.4&&vx<10.2&&vz>-3.5&&vz<3.4;
   if(pf){f0.visible=f1.visible=false;if(inHouse&&!nearStairs){proxy0.visible=!upstairs;proxy1.visible=upstairs}else{proxy0.visible=proxy1.visible=true}}
   else{proxy0.visible=proxy1.visible=false;if(Q[q].low&&inHouse&&!nearStairs){f0.visible=!upstairs;f1.visible=upstairs}else{f0.visible=f1.visible=true}}
+  const hides=inHouse&&!stairs(vx,vz,-1)&&inside(camera.position.x,camera.position.z);showRooms(!hides?'ab':upstairs?'b':'a');
+  game.cullDad(!pf&&hides,Math.abs(camera.position.y-game.dadPos.y-1.5)>2);
+  if(!inHouse!==wasOut){wasOut=!inHouse;shAll=2}shadows(wasOut);
   streetL.visible=!pf&&!(Q[q].flat&&inHouse);
   const noMoonShadow=!Q[q].moon,dark=game.blackout,nvg=!!game.nvg;
   if(nvg){
@@ -672,17 +697,15 @@ function frame(t,dt){
     }
   }
   if(!pf&&!Q[q].flat){const dim=game.dimFire;if(dim)fireL.intensity*=.22;flames.forEach(m=>{m.uniforms.t.value=t;const f=m.userData.mesh;f.scale.setScalar(dim?.45:1);f.position.y=dim?.28:.5});bulbMats.forEach((m,i)=>m.emissiveIntensity=dark?.05:2.6+1.4*Math.sin(t*1.7+i*1.9))}
-  const sn=Q[q].snow;if(sn>0){const a=snowG.attributes.position,n=Math.min(a.count,sn);
-    for(let i=0;i<n;i++){let y=a.getY(i)-dt*(.35+(i%7)*.04);if(y<0)y+=8;a.setY(i,y);a.setX(i,a.getX(i)+Math.sin(t+i)*dt*.08)}
-    if(a.clearUpdateRanges){a.clearUpdateRanges();a.addUpdateRange(0,n*3)}a.needsUpdate=true}
+  if(Q[q].snow)fallT.value+=dt;
   if(running&&Math.random()<dt*9)crackle(.5/(1+Math.hypot(vx,vz+2.3,feet*2)**2*.2));
   Q[q].bloom?composer.render():renderer.render(scene,camera);
 }
 let last=performance.now();
-function loop(now){requestAnimationFrame(loop);if(fpsCap&&now-last<1000/fpsCap-1.5)return;const dt=Math.min(.05,(now-last)/1000);last=now;frame(now/1000,dt)}
-window.SN={get lobby(){return lobby},renderer,cine,WINDOWS,HOLES,solids,pos,blocked,floorAt,game,view(x,z,y,p,h=0){game.test.place(x,z,h);game.test.look(y,p)},quality(n){q=n;apply()},draw(t=3){frame(t,0.016)},title(v){mode=v?'title':'game'},ready:false};
+function loop(now){requestAnimationFrame(loop);const cap=!running&&!cine.mode?12:fpsCap;if(cap&&now-last<1000/cap-1.5)return;const dt=Math.min(.05,(now-last)/1000);last=now;frame(now/1000,dt)}
+window.SN={get lobby(){return lobby},renderer,camera,scene,cine,WINDOWS,HOLES,solids,pos,blocked,floorAt,game,view(x,z,y,p,h=0){game.test.place(x,z,h);game.test.look(y,p)},quality(n){q=n;apply()},draw(t=3){frame(t,0.016)},title(v){mode=v?'title':'game'},ready:false};
 (async()=>{try{
   let n=0;const step=async j=>{await model(...j);$('#go').textContent=`読み込み中 ${++n}/${jobs.length}`};
   await Promise.all(jobs.filter(j=>!j[5]?.on).map(step));await Promise.all(jobs.filter(j=>j[5]?.on).map(step));window.SN.tops=tops;for(const [d,x,z,n,a] of[['d1',-2.4,3.8,'Oliver',.3],['d2',-1.2,4.4,'Emma',-.2],['d3',-3.2,-9.9,'Noah',.15],['d4',6.4,-10.1,'Lily',-.3]])letter(x,tops[d]+.004,z,n,a);
-  game.init(tops);mergeGroup(archRoots,scene);mergeGroup([decor],decor);mergeGroup([proxy0],proxy0);mergeGroup([proxy1],proxy1);apply();try{renderer.compile(scene,camera)}catch{}cine.show('home');$('#go').textContent='ゲームスタート';$('#go').disabled=false;$('#contB').hidden=!game.hasSave;$('#go').focus();window.SN.ready=true;if(!location.hash.includes('test'))requestAnimationFrame(loop);
+  game.init(tops);tidy();apply();try{renderer.compile(scene,camera)}catch{}cine.show('home');$('#go').textContent='ゲームスタート';$('#go').disabled=false;$('#contB').hidden=!game.hasSave;$('#go').focus();window.SN.ready=true;if(!location.hash.includes('test'))requestAnimationFrame(loop);
 }catch(e){$('#err').textContent='読み込みに失敗しました。ページを再読み込みしてください。 '+e.message}})();

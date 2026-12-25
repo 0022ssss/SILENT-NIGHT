@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {pack,mergeGroup,meshesOf} from './merge.js';
 import KID from './kid_data.js';
 import {CHIMNEY,chimneyTop} from './yard.js';
 
@@ -45,13 +46,13 @@ const KIDS=[['オリバー',-5.7,-.9,Math.PI/2,'boy',0x8a5a26,0x2c4a74,0x24497a,
   const bl=std(cover,{roughness:.95});const body=add(bed,new THREE.CapsuleGeometry(.17,.62,8,24),bl,0,.63,.06);body.rotation.x=Math.PI/2;body.scale.set(1.35,1,.62);
   for(const s of[-1,1])ball(bed,.07,bl,s*.09,.66,.5,1,.8,1.5);
   const zz=[0,1,2].map(i=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:zTex,transparent:true,depthWrite:false}));bed.add(s);return s});
-  bed.updateMatrixWorld(true);
+  mergeGroup(head);mergeGroup(bed);bed.updateMatrixWorld(true);
   return{name,x,z,desk,lx,lz,tilt,bed,roll,zz,head:bed.localToWorld(V(0,.82,-.62)),want:-1,fake:null,read:false,done:false,stir:0}});
 
 /* ---------- presents ---------- */
 const sparkTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,1,32,32,30);r.addColorStop(0,'#fff6c0');r.addColorStop(.3,'#ffd04088');r.addColorStop(1,'#ffd04000');g.fillStyle=r;g.fillRect(0,0,64,64);g.fillStyle='#fff';g.fillRect(31,8,2,48);g.fillRect(8,31,48,2);return new THREE.CanvasTexture(c)})();
 function giftBox(i){const g=new THREE.Group(),paper=std([0x9c1b22,0x1d5a38,0x23457e,0xd8d2c0][i%4],{roughness:.35,metalness:.15}),rb=std(RIBBON[i%8],{roughness:.3,metalness:.4});
-  box(g,.32,.24,.28,paper,0,.12,0);box(g,.328,.248,.05,rb,0,.12,0);box(g,.05,.248,.288,rb,0,.12,0);for(const s of[-1,1]){const t=add(g,new THREE.TorusGeometry(.038,.014,8,20),rb,s*.04,.27,0);t.rotation.y=Math.PI/2;t.rotation.x=s*.7}return g}
+  box(g,.32,.24,.28,paper,0,.12,0);box(g,.328,.248,.05,rb,0,.12,0);box(g,.05,.248,.288,rb,0,.12,0);for(const s of[-1,1]){const t=add(g,new THREE.TorusGeometry(.038,.014,8,20),rb,s*.04,.27,0);t.rotation.y=Math.PI/2;t.rotation.x=s*.7}return pack(g)}
 let items=[],spots=[],letterAt=[];
 const SPOTS=[[-4,1,0],[-8,-4,0],[-9,2,0],[-6,3.5,0],[-10,-6,0],[-4,-6,0],[0,-6,0],[5.6,-4.2,0],[7,3,0],[3,3,0],[10.5,-8,0],[13,-4.6,0],[13,3.5,0],[14,-9,0],[2,-9,0],[-8,-9,0],[-4,-3.5,1],[4,-3.5,1],[-10,0,1],[13,0,1],[5,1,1],[-4,1,1],[10.5,-8,1],[-8,-9,1],[1.5,-7,1],[13,4,1],[-10,-6,1],[3,3,1]];
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -70,7 +71,7 @@ function hud(){const k=KIDS.map(c=>c.name+c.read+c.done+c.want+c.fake).join()+S.
 /* ---------- state ---------- */
 let letterT=0,letter=null,carry=null,wrap=null,intro=null,T=0;
 function place(it){it.g.position.set(it.spot.x,it.spot.y,it.spot.z);it.g.rotation.set(0,it.rot,0);it.spark.visible=!it.gone}
-function makeItem(type,spot,rot){const g=new THREE.Group();TOYS[type][1](g);root.add(g);const spark=new THREE.Sprite(new THREE.SpriteMaterial({map:sparkTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));root.add(spark);return{type,g,spark,spot,rot,wrapped:false,gone:false}}
+function makeItem(type,spot,rot){const g=new THREE.Group();TOYS[type][1](g);pack(g);root.add(g);const spark=new THREE.Sprite(new THREE.SpriteMaterial({map:sparkTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));root.add(spark);return{type,g,spark,spot,rot,wrapped:false,gone:false}}
 const clearItems=()=>{for(const it of items){root.remove(it.g);root.remove(it.spark)}items=[]};
 const save=()=>({items:items.map(it=>({type:it.type,spot:it.spot.toArray(),rot:it.rot,wrapped:it.wrapped,gone:it.gone,at:it.g.position.toArray(),ry:it.g.rotation.y})),kids:KIDS.map(c=>[c.want,c.read,c.done])});
 function load(d){intro=null;stopShow();carry=null;wrap=null;letter=null;paper.style.display='none';prog.style.display='none';carryEl.textContent='';S.carry=false;list.style.display='';hudKey='';
@@ -220,7 +221,7 @@ function netApply(d){if(!Array.isArray(d.items)||d.items.length>12)return;
     if(d.items.some(o=>!TOYS[o[0]]))return;clearItems();items=d.items.map(o=>{const it=makeItem(o[0],V(o[1],o[2],o[3]),o[4]);if(o[5]){root.remove(it.g);it.g=giftBox(o[0]);root.add(it.g);it.wrapped=true}return it})}
   d.items.forEach((o,i)=>{const it=items[i];it.g.position.set(o[1],o[2],o[3]);it.g.rotation.set(0,o[4],0);it.g.visible=true;it.gone=!!o[6];it.spark.visible=!it.gone});
   d.kids?.forEach(([want,read,done,fake],i)=>KIDS[i]&&Object.assign(KIDS[i],{want,read:!!read,done:!!done,fake:fake!=null&&fake>=0?fake:null}))}
-return{netState,netApply,nearKidLetter,swapLetter,kidName:i=>KIDS[i]?.name||'',quiet(v){for(const d of[list,carryEl,paper])d.style.visibility=v?'hidden':''},root,sack,save,load,reset,init,interact,prompt,update,hands,introStep,endIntro,cancelWrap,
+return{beds:KIDS.map(c=>c.bed),netState,netApply,nearKidLetter,swapLetter,kidName:i=>KIDS[i]?.name||'',quiet(v){for(const d of[list,carryEl,paper])d.style.visibility=v?'hidden':''},root,sack,save,load,reset,init,interact,prompt,update,hands,introStep,endIntro,cancelWrap,
   get intro(){return!!intro},get dimFire(){return!!intro&&intro.t>=8&&intro.t<11},get carrying(){return!!carry},get wrapping(){return wrap!=null},
   test:{KIDS,get items(){return items},get carry(){return carry},get spots(){return spots.length},get letterAt(){return letterAt}}};
 }

@@ -697,8 +697,12 @@ function netReceive(m){if(!net||!m||typeof m!=='object')return;
       say(msg,2.6)}}}
 
 /* ================= camera, poses, HUD ================= */
+const crosses=(ax,az,bx,bz,w)=>{let t0=0,t1=1;for(const [p,q,lo,hi] of[[ax,bx,w[0],w[1]],[az,bz,w[2],w[3]]]){const d=q-p;if(Math.abs(d)<1e-6){if(p<=lo||p>=hi)return false;continue}let u=(lo-p)/d,v=(hi-p)/d;if(u>v)[u,v]=[v,u];t0=Math.max(t0,u);t1=Math.min(t1,v);if(t0>=t1)return false}return true};
+/* lines from the camera to points around the father, wider than his body and gun; one free line is enough */
+function dadInSight(){const cx=camera.position.x,cz=camera.position.z,dx=D.pos.x-cx,dz=D.pos.z-cz,l=Math.hypot(dx,dz);if(l<2.5)return true;const base=S.feet,nx=-dz/l,nz=dx/l;
+  for(let o=-1.2;o<=1.21;o+=.3)if(!WALLS.some(w=>base+.3>w[4]&&base+1<w[5]&&crosses(cx,cz,D.pos.x+nx*o,D.pos.z+nz*o,w)))return true;return false}
 const camClear=(x,y,z,base)=>y>base+.1&&y<base+3&&!WALLS.some(([a,b,c,d,e,f])=>base>e&&base<f&&x>a-.14&&x<b+.14&&z>c-.14&&z<d+.14);
-const EYE={stand:1.66,crouch:1.14,prone:.46,roll:.8,slide:.8};let eyeH=1.66;
+const EYE={stand:1.66,crouch:1.14,prone:.42,roll:.8,slide:.8};let eyeH=1.66,fpFwd=.13,fpLift=0;
 const grip=[V(),V()];
 function placeGun(gun,who,aimDir,kick,pov){const g=gun.g;let base;
   if(pov){const r=V(1,0,0).applyQuaternion(camera.quaternion),u=V(0,1,0).applyQuaternion(camera.quaternion);base=camera.position.clone().addScaledVector(aimDir,.4-kick*.07).addScaledVector(r,.14).addScaledVector(u,-.19+kick*.03)}
@@ -730,13 +734,16 @@ function update(t,dt){
   santa.update(dt,{x:pos.x,y:S.feet+S.jy,z:pos.z,heading:face,speed:S.speed,running:!!(dadMode?botKeys:keys).ShiftLeft&&st==='stand',crouch:st==='crouch',prone:st==='prone',roll:S.rollT,slide:st==='slide',airborne:!S.onFloor||!!S.vault,vy:S.vy,look:!dadMode&&view===1?pitch:0,dead:S.dead,hop:S.vault?.hop?S.vault.t:null});
   const cp=Math.cos(pitch),dir=V(-Math.sin(yaw)*cp,Math.sin(pitch),-Math.cos(yaw)*cp),base=S.feet+S.jy;
   if(dadMode){santa.setFirst(false);dadCamera(dt)}
-  else{if(view===1&&!over){const fw=st==='prone'?.5:.13;let x=pos.x-Math.sin(yaw)*fw,z=pos.z-Math.cos(yaw)*fw;if(!camClear(x,base+eyeH,z,S.feet)){x=pos.x;z=pos.z}camera.position.set(x,base+eyeH,z);camera.rotation.set(pitch,yaw,0,'YXZ')}
+  else{if(view===1&&!over){const w=santa.sway;fpFwd+=((st==='prone'?.5:.13)-fpFwd)*(1-Math.exp(-dt*9));const want=fpFwd+Math.max(0,-pitch-.5)*.07;let fw=0;for(let d=0;d<=want+.001;d+=.03){if(!camClear(pos.x-Math.sin(yaw)*d,base+eyeH,pos.z-Math.cos(yaw)*d,S.feet))break;fw=d}
+    const low=st==='prone'?Math.max(0,santa.neckY()+.13-base-eyeH):0;fpLift+=(low-fpLift)*(1-Math.exp(-dt*10));
+    const rx=Math.cos(yaw),rz=-Math.sin(yaw),sx=w.x*.009;camera.position.set(pos.x-Math.sin(yaw)*fw+rx*sx,base+eyeH+fpLift-w.y*.009-w.land*.07,pos.z-Math.cos(yaw)*fw+rz*sx);camera.rotation.set(pitch,yaw,-w.x*.0035,'YXZ');
+    camera.updateMatrixWorld(true);if(st!=='roll')santa.under(camera.position,yaw,st==='prone'?.1:.17,st==='prone'?.13:.17)}
   else{const tgt=V(pos.x,base+Math.max(.4,eyeH-.11),pos.z),back=view!==2,sg=back?-1:1,want=over?2.6:view===2?2:armed?1.8:2.3,side=view===2?0:armed?.5:.32,rx=Math.cos(yaw),rz=-Math.sin(yaw);
     let ok=S.vault?want:0;for(let d=.1;d<=want&&!S.vault;d+=.07){const sd=side*Math.min(1,d/.6);if(!camClear(tgt.x+dir.x*sg*d+rx*sd,tgt.y+(back?dir.y*sg*d:0),tgt.z+dir.z*sg*d+rz*sd,S.feet))break;ok=d}
     camD=ok<camD?ok:camD+(ok-camD)*(1-Math.exp(-dt*6));const sd=side*Math.min(1,camD/.6);
     camera.position.set(tgt.x+dir.x*sg*camD+rx*sd,clamp(tgt.y+(back?dir.y*sg*camD:.05)+(st==='prone'?.25:0),base+.2,base+3),tgt.z+dir.z*sg*camD+rz*sd);
     camera.rotation.set(back?pitch-(st==='prone'?.12:0):-.06,back?yaw:yaw+Math.PI,0,'YXZ')}
-  santa.setFirst(!over&&(view===1||camD<.45));
+  santa.setFirst(!over&&(view===1||camD<.45));if(view===1&&!over&&st==='roll')santa.root.visible=false;
   if(S.hide){const h=S.hide;if(h.type==='closet')camera.position.copy(h.c.eye);else camera.position.set(pos.x,S.feet+.17,pos.z);camera.rotation.set(h.type==='bed'?clamp(pitch,-.15,.12):pitch,yaw,0,'YXZ')}
   peek.style.display=S.hide&&!over?'block':'none';if(S.hide)peek.style.background=PEEK[S.hide.type];
   if(S.gun)S.gun.g.visible=!S.hide;
@@ -750,6 +757,7 @@ function update(t,dt){
   /* father */
   const aiming=D.gun&&(dadMode||D.state==='hunt'&&D.sees);
   dadM.update(dt,{x:D.pos.x,y:D.pos.y+(D.jy||0),z:D.pos.z,heading:D.heading,speed:D.speed,running:D.speed>2&&!D.crouch,crouch:!!D.crouch,prone:false,roll:null,slide:false,airborne:!D.onFloor,vy:D.vy||0,look:0,dead:D.dead});
+  if(dadMode&&pview===1&&!over&&!(D.stun>0)&&!D.dead)dadM.under(camera.position,pyaw,.16,.17);
   if(D.gun){const a=dadMode?camera.getWorldDirection(V()):aiming?sPos().add(V(0,{prone:.3,crouch:.7}[S.stance]??1.1,0)).sub(V(D.pos.x,D.pos.y+1.3,D.pos.z)).normalize():fwdOf(D.heading).setY(-.35).normalize();if(!dadMode)D.kick=(D.kick||0)*Math.exp(-dt*9);placeGun(D.gun,dadM,a,D.kick,false)}
   /* reindeer: waits between the shafts, steps in the way when Santa tries to leave */
   {R.t-=run?dt:0;const near=Math.hypot(pos.x-SLEIGH.x,pos.z-SLEIGH.z)<6,away=V(pos.x-SLEIGH.x,0,pos.z-SLEIGH.z).normalize();
@@ -799,7 +807,11 @@ const mission=createMission({checkpoint:()=>store(snapshot()),scene,FL,S,pos,san
   afterIntro(){yaw=0;S.heading=Math.PI;pitch=-.15;camD=1.6;S.wake=10;say('手紙を読んで、散らばったプレゼントを子供たちに届けよう。',5)}});
 occSkip.add(mission.root);hideHud(true);
 reset();
-return{requestLock,setTorchShadow(v){torch.castShadow=!!v;torch.shadow.autoUpdate=power.off&&!!v;if(v)torch.shadow.needsUpdate=true},setLowLights(v){rackLight.visible=!v;keyLight.visible=!v},setPerf(v){perfMode=!!v;flashL.visible=!perfMode;if(perfMode)flashL.intensity=0;santa.setSimple(perfMode);dadM.setSimple(perfMode);deerM.setSimple(perfMode)},get nvg(){return nvg&&power.off&&!dadMode},startNet,stopNet,netReceive,get net(){return net},santa,dad:dadM,loadSave,viewPos,get sens(){return sens},set sens(v){sens=v;try{localStorage.setItem('sn_sens',v)}catch{}},get dadMode(){return dadMode},get blackout(){return power.off},setMode(v){setDad(v)},get hasSave(){return!!save},get dimFire(){return mission.dimFire},update,init,reset,get feet(){return S.feet},
+return{requestLock,setTorchShadow(v){torch.castShadow=!!v;torch.shadow.autoUpdate=power.off&&!!v;if(v)torch.shadow.needsUpdate=true},setLowLights(v){rackLight.visible=!v;keyLight.visible=!v},setPerf(v){perfMode=!!v;flashL.visible=!perfMode;if(perfMode)flashL.intensity=0;santa.setSimple(perfMode);dadM.setSimple(perfMode);deerM.setSimple(perfMode)},get nvg(){return nvg&&power.off&&!dadMode},startNet,stopNet,netReceive,get net(){return net},santa,dad:dadM,deer:deerM,movers:[santa.root,dadM.root,deerM.root],get dadPos(){return D.pos},get torchOn(){return torch.visible&&torch.castShadow},
+  get doors(){return doors},get beds(){return mission.beds},get closets(){return closets},get closetParts(){return closets.flatMap(c=>c.parts)},get shadowMove(){return !!doors?.moving||closets.some(c=>c.moving)},
+  /* the father is not drawn while walls or a floor are fully in the way */
+  cullDad(on,otherFloor){let see=true;if(on&&!S.finale&&!dadMode&&!mission.intro){see=!otherFloor&&dadInSight()||floorAt(D.pos.x,D.pos.z,D.pos.y)!==0&&floorAt(D.pos.x,D.pos.z,D.pos.y)!==FL||D.pos.x>5&&D.pos.x<11.4&&D.pos.z>-5||D.pos.x<-11.9||D.pos.x>16.3||D.pos.z<-10.5||D.pos.z>4.9}
+    dadM.root.visible=see;if(D.gun)D.gun.g.visible=see},loadSave,viewPos,get sens(){return sens},set sens(v){sens=v;try{localStorage.setItem('sn_sens',v)}catch{}},get dadMode(){return dadMode},get blackout(){return power.off},setMode(v){setDad(v)},get hasSave(){return!!save},get dimFire(){return mission.dimFire},update,init,reset,get feet(){return S.feet},
   /* hooks for automated tests */
   test:{power,flipBreaker,setPower,torch,maybeOpen,peekInto,get view(){return dadMode?[pyaw,ppitch]:[yaw,pitch]},dadFire,dadUse,dadUseItem,spawnAmmo,get ammoBoxes(){return ammoBoxes},get dtraps(){return dtraps},pk,botKeys,get bot(){return bot},setLook(y,p){pyaw=y;ppitch=p},get shown(){return shown},get doors(){return doors},useDoor,useItem,findHop,enterCloset,leaveHide,spawnItems,bedAt,blocked,get closets(){return closets},get loose(){return loose},get traps(){return traps},solids,hurt,gameOver,snapshot,mission,alarm,toggleLock,R,door,keyObj,reset(){reset();mission.endIntro();S.wake=0;pos.set(1.6,1.62,-1.3);yaw=2.4;pitch=-.08;S.heading=yaw+Math.PI;camD=2.3;say('',0)},S,D,keys,guns,fire,interact,reload,startRoll,canSee,findPath,get nav(){return nav},get over(){return over},get occ(){return occ.length},
     look(y,p){yaw=y;pitch=p},setView(v){view=v},press(code){force=true;dispatchEvent(new KeyboardEvent('keydown',{code}));keys[code]=false;force=false},

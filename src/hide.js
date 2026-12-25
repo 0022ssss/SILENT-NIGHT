@@ -18,13 +18,13 @@ for(const [a,b,c,d,e] of WALLS){const f=e>1?FL:0,alongX=b-a>d-c,u0=alongX?a:c,u1
     if(clear)cands.push({x,z,f,n,hx,hz,alongX})}}
 const want=[[-3,3,0],[3,-9,0],[-9,0,0],[14,3,0],[-3,3,1],[4,-9,1],[-10,3,1],[14,-3,1],[-5,-7,1]],out=[];
 for(const [tx,tz,l] of want){let best=null,bd=6.5;for(const c of cands){if((c.f>1?1:0)!==l||out.some(o=>o.f===c.f&&Math.hypot(o.x-c.x,o.z-c.z)<3.5))continue;const d=Math.hypot(c.x-tx,c.z-tz);if(d<bd){bd=d;best=c}}if(best)out.push(best)}
-for(const c of out){const g=new THREE.Group();g.position.set(c.x,c.f,c.z);g.rotation.y=Math.atan2(c.n.x,c.n.z);scene.add(g);
+for(const c of out){const g=new THREE.Group();g.position.set(c.x,c.f,c.z);g.rotation.y=Math.atan2(c.n.x,c.n.z);scene.add(g);c.parts=[g];c.group=g;
   const box=(w,h,d,m,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;g.add(o)};
   box(W,H,.04,dark,0,H/2,-Dp/2+.02);for(const s of[-1,1])box(.05,H,Dp,wood,s*(W/2-.025),H/2,0);box(W+.06,.07,Dp+.04,wood,0,H,0);box(W,.1,Dp,wood,0,.05,0);
   const leaves=[-1,1].map(s=>{const hinge=new THREE.Group();hinge.position.set(s*.43,0,Dp/2-.015);g.add(hinge);
     const part=(w,h,d,m,x,y,z=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x-s*.43,y,z);o.castShadow=o.receiveShadow=true;hinge.add(o)},x=s*.215;
-    for(const k of[-.19,.19])part(.05,1.9,.03,wood,x+k,1.05);part(.43,.9,.03,wood,x,.55);for(let y=1.05;y<2;y+=.085)part(.34,.055,.018,wood,x,y);part(.025,.14,.03,brass,s*.045,1.02,.027);return{hinge,s}});
-  let openT=0,a=0;c.swing=t=>openT=t;c.tick=dt=>{openT-=dt;const want=openT>0?1.9:0;a+=(want-a)*(1-Math.exp(-dt*9));for(const l of leaves)l.hinge.rotation.y=l.s*a};
+    for(const k of[-.19,.19])part(.05,1.9,.03,wood,x+k,1.05);part(.43,.9,.03,wood,x,.55);for(let y=1.05;y<2;y+=.085)part(.34,.055,.018,wood,x,y);part(.025,.14,.03,brass,s*.045,1.02,.027);c.parts.push(hinge);return{hinge,s}});
+  let openT=0,a=0;c.swing=t=>openT=t;c.tick=dt=>{openT-=dt;const want=openT>0?1.9:0;c.moving=Math.abs(want-a)>.002;a=c.moving?a+(want-a)*(1-Math.exp(-dt*9)):want;for(const l of leaves)l.hinge.rotation.y=l.s*a};
   solids.push([c.x-c.hx,c.x+c.hx,c.z-c.hz,c.z+c.hz,c.f-1,c.f+2.2]);
   c.front=V(c.x+c.n.x*(Dp/2+.45),c.f,c.z+c.n.z*(Dp/2+.45));c.eye=V(c.x+c.n.x*(Dp/2+.05),c.f+1.45,c.z+c.n.z*(Dp/2+.05));c.yaw=Math.atan2(-c.n.x,-c.n.z)}
 return out}

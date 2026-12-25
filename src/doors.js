@@ -31,11 +31,12 @@ for(const d of list){for(let i=0;i<4;i++)d.solid[i]=(d.isOpen?d.ajarRect:d.close
 const uv=(d,x,z)=>d.alongX?[x,z]:[z,x];
 /* would closing the door trap somebody in the frame? */
 const occupied=(d,p)=>{const [u,v]=uv(d,p.x,p.z);return Math.abs(p.y-d.h.f)<1&&Math.abs(u-d.h.c)<d.h.w/2+.15&&Math.abs(v-d.h.fixed)<.32};
-return{list,set,occupied,
+let moving=false;
+return{list,set,occupied,get moving(){return moving},
   reset(){for(const d of list){set(d,!(d.alongX?d.h.fixed===5||d.h.fixed===-10.6:d.h.fixed===-12||d.h.fixed===16.4)&&d.h.f<1,0);d.a=d.isOpen?d.open:0;place(d)}},
   near(x,z,y,fx,fz){let best=null,bd=1.15;for(const d of list){if(Math.abs(d.h.f-y)>.3)continue;const dx=d.center.x-x,dz=d.center.z-z,l=Math.hypot(dx,dz);if(l<bd&&(l<.45||(dx*fx+dz*fz)/l>.45)){bd=l;best=d}}return best},
   /* a closed door between p and its next waypoint t */
   inWay(p,t){return list.find(d=>{if(d.isOpen||Math.abs(d.h.f-p.y)>.6)return false;const [u,v]=uv(d,p.x,p.z),[,tv]=uv(d,t.x,t.z),a=v-d.h.fixed,b=tv-d.h.fixed;return Math.abs(u-d.h.c)<d.h.w/2+.35&&Math.abs(a)<.75&&(a*b<0||Math.abs(b)<.35)})},
   between(ax,az,bx,bz,y){for(const d of list){if(d.isOpen||Math.abs(d.h.f-y)>.6)continue;const [au,av]=uv(d,ax,az),[bu,bv]=uv(d,bx,bz),a=av-d.h.fixed,b=bv-d.h.fixed;if(a*b<0){const u=au+(bu-au)*a/(a-b);if(Math.abs(u-d.h.c)<d.h.w/2)return true}}return false},
-  update(dt){for(const d of list){const want=d.isOpen?d.open:0;if(Math.abs(want-d.a)>.002){d.a+=(want-d.a)*(1-Math.exp(-dt*9));if(Math.abs(want-d.a)<=.002)d.a=want;place(d)}}}};
+  update(dt){moving=false;for(const d of list){const want=d.isOpen?d.open:0;if(Math.abs(want-d.a)>.002){moving=true;d.a+=(want-d.a)*(1-Math.exp(-dt*9));if(Math.abs(want-d.a)<=.002)d.a=want;place(d)}}}};
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {createCharacter} from './player.js';
 import {L,pick} from './lines.js';
+import {mergeStill,meshesOf} from './merge.js';
 
 /* the night sky stage: home screen, opening, two ending films and the lobby */
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),clamp=THREE.MathUtils.clamp,ease=k=>{k=clamp(k,0,1);return k*k*(3-2*k)};
@@ -61,6 +62,7 @@ const rig=new THREE.Group();scene.add(rig);const legs=[];
     for(const x2 of[-.38,.38])for(const z of[-.16,.16]){const h=new THREE.Group();h.position.set(x2,-.12,z);d.add(h);box(.1,.62,.1,fur,0,-.3,0,h);box(.12,.1,.12,dark,0,-.64,0,h);legs.push({h,p:i*1.7+(x2>0?0:2.6)+(z>0?.5:0)})}}
   for(const z of[-.25,.25])tube([[.55,1.12,z*.6],[1.7,.95,z],[2.9,1.05,z],[4.9,1.15,z*.5]],.012,dark);
   tube([[.9,.7,0],[2.2,.55,0],[4.4,.65,0]],.014,gold)}
+scene.updateMatrixWorld(true);for(const g of[town,roof,stage])mergeStill(meshesOf(g),g);
 const santa=createCharacter(scene,'santa'),dad=createCharacter(scene,'dad');
 /* ---------- overlay ---------- */
 const el=(css,id)=>{const d=document.createElement('div');d.style.cssText=css;if(id)d.id=id;return d};

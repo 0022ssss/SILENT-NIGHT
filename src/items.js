@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {pack} from './merge.js';
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 export const ITEMS={bell:['ジングルベル','投げた先に父親をおびき寄せる'],cookie:['クッキーと牛乳','父親が見つけると食べ始める'],orn:['割れないオーナメント','まくと父親が滑る'],wire:['電飾コード','張ると父親がつまずく'],cracker:['クラッカー','近くの父親をひるませる（大きな音）']};
 export const DAD_ITEMS={caltrop:['まきびし','踏んだサンタに小ダメージ＋減速＆通知'],fakeletter:['偽手紙','子供の机の手紙を偽物にすり替え、怒らせて位置を知る'],snare:['足止めトラップ','踏んだサンタを2.5秒動けなくする']};
@@ -14,7 +15,7 @@ export function itemModel(type,placed=false){const g=new THREE.Group();
   if(type==='wire'){if(placed){add(g,new THREE.CylinderGeometry(.008,.008,1.5,8),green,0,.11,0).rotation.z=Math.PI/2;for(let i=0;i<13;i++)add(g,new THREE.SphereGeometry(.022,8,8),lamp[i%4],-.72+i*.12,.09,0)}
     else{for(const y of[.015,.035,.055])add(g,new THREE.TorusGeometry(.09,.01,8,24),green,0,y,0).rotation.x=Math.PI/2;for(let i=0;i<8;i++)add(g,new THREE.SphereGeometry(.018,8,8),lamp[i%4],Math.cos(i*.8)*.1,.045,Math.sin(i*.8)*.1)}}
   if(type==='cracker'){const b=add(g,new THREE.CylinderGeometry(.045,.045,.16,16),red,0,.05,0);b.rotation.z=Math.PI/2;for(const s of[-1,1]){const c=add(g,new THREE.ConeGeometry(.045,.08,16,1,true),gold,s*.12,.05,0);c.rotation.z=s*Math.PI/2}}
-  return g}
+  return pack(g)}
 export function dadItemModel(type){const g=new THREE.Group();
   if(type==='caltrop'){const cone=new THREE.ConeGeometry(.016,.075,5);
     for(let i=0;i<12;i++){const a=i*2.39,r=.12+.44*Math.sqrt(i/12),cx=Math.cos(a)*r,cz=Math.sin(a)*r;
@@ -23,11 +24,11 @@ export function dadItemModel(type){const g=new THREE.Group();
   else if(type==='snare'){add(g,new THREE.TorusGeometry(.26,.024,8,24),dark,0,.025,0).rotation.x=Math.PI/2;
     add(g,new THREE.CylinderGeometry(.11,.12,.02,16),steel,0,.015,0);
     for(let i=0;i<10;i++){const a=i*Math.PI/5;add(g,new THREE.ConeGeometry(.016,.055,5),steel,Math.cos(a)*.25,.05,Math.sin(a)*.25)}}
-  return g}
+  return pack(g)}
 export function ammoModel(){const g=new THREE.Group();
   add(g,new THREE.BoxGeometry(.22,.1,.14),red,0,.05,0);
   add(g,new THREE.BoxGeometry(.23,.025,.15),gold,0,.095,0);
   for(const x of[-.06,0,.06])for(const z of[-.03,.03]){
     add(g,new THREE.CylinderGeometry(.014,.014,.05,8),red,x,.125,z);
     add(g,new THREE.CylinderGeometry(.0145,.0145,.014,8),gold,x,.105,z)}
-  return g}
+  return pack(g)}
